@@ -32,6 +32,13 @@ export { calculateFixedElementsHeight } from './utils/domUtils';
 // 导出 TypeScript 类型
 export type { AggloTreeTableProps, AggloTreeTableHandles, AggregateKeysType } from './components/AggloTreeTable';
 export type { VirtualTableProps, VirtualTableHandles, ExpandableProps } from './components/VirtualTable';
-export type { VirtualTableColumn } from './components/VirtualTable/types';
+export type {
+  RowRecord,
+  NoInferRow,
+  VirtualTableKey,
+  VirtualTableColumn,
+  VirtualTableDataColumn,
+  VirtualTableGroupColumn,
+} from './components/VirtualTable/types';
 export type { TableTheme } from './components/VirtualTable/themes';
 export type { StickyContainerProps } from './components/StickyContainer';

@@ -1,50 +1,41 @@
 import React, { useState, useEffect, useRef, useMemo } from 'react';
 import VirtualTable, { type VirtualTableProps, type VirtualTableHandles } from '../VirtualTable';
-import { buildAggregatedTree } from '../../utils/treeClass';
+import { buildAggregatedTree, type AggregateKeysConfig, type TreeSort } from '../../utils/treeClass';
 import ColumnManager from './columnManager';
 import GroupManager from './groupManager';
 import { predefinedThemes, type TableTheme } from '../VirtualTable/themes';
-import type { VirtualTableColumn } from './types';
+import type { NoInferRow, RowRecord, VirtualTableColumn } from '../VirtualTable/types';
 
 /**
  * Configuration for data aggregation
  * 数据聚合配置
  */
-export interface AggregateKeysType {
-  /** Keys that should be summed using simple addition */
-  /** 应使用简单加法求和的键 */
-  addkeys?: string[];
-  /** Keys that should be summed using BigNumber for precision */
-  /** 应使用 BigNumber 精确计算求和的键 */
-  addBNkeys?: string[];
-  /** Keys that should be displayed only when values are equal across all children */
-  /** 仅当所有子项值相等时才显示的键 */
-  equalKeys?: string[];
-}
+export type AggregateKeysType<T extends object = Record<string, any>> = AggregateKeysConfig<T>;
 
 /**
  * Props for the AggloTreeTable component
  * AggloTreeTable 组件的 Props
  */
-export interface AggloTreeTableProps extends Omit<VirtualTableProps, 'columns' | 'dataSource'> {
+export interface AggloTreeTableProps<T extends object = RowRecord>
+  extends Omit<VirtualTableProps<T>, 'columns' | 'dataSource'> {
   /** Keys to group by, in hierarchical order */
   /** 用于分组的键，按层级顺序排列 */
-  groupKeys?: string[];
+  groupKeys?: Array<Extract<keyof NoInferRow<T>, string>>;
   /** Table columns configuration */
   /** 表格列配置 */
-  columns?: VirtualTableColumn[];
+  columns?: VirtualTableColumn<NoInferRow<T>>[];
   /** Table data source */
   /** 表格数据源 */
-  dataSource?: Array<Record<string, any>>;
+  dataSource?: T[];
   /** Configuration for data aggregation */
   /** 数据聚合配置 */
-  AggregateKeys?: AggregateKeysType;
+  AggregateKeys?: AggregateKeysType<NoInferRow<T>>;
   /** Whether the table container is resizable */
   /** 表格容器是否可调整大小 */
   resizable?: boolean;
   /** Sort function for tree nodes */
   /** 树节点排序函数 */
-  sort?: (a: any, b: any) => number;
+  sort?: TreeSort<NoInferRow<T>>;
   /** Whether to show column management component */
   /** 是否显示列管理组件 */
   showColumnManagement?: boolean;
@@ -78,13 +69,13 @@ export interface AggloTreeTableHandles {
   collapseAll: () => void;
 }
 
-const sameStringArray = (a?: string[], b?: string[]): boolean => {
+const sameStringArray = (a?: readonly string[], b?: readonly string[]): boolean => {
   if (a === b) return true;
   if (!Array.isArray(a) || !Array.isArray(b) || a.length !== b.length) return false;
   return a.every((value, index) => value === b[index]);
 };
 
-const sameAggregateKeys = (a?: AggregateKeysType, b?: AggregateKeysType): boolean => {
+const sameAggregateKeys = (a?: AggregateKeysType<any>, b?: AggregateKeysType<any>): boolean => {
   if (a === b) return true;
   if (!a || !b) return false;
   return (
@@ -118,7 +109,7 @@ const sameAggregateKeys = (a?: AggregateKeysType, b?: AggregateKeysType): boolea
  * />
  * ```
  */
-const AggloTreeTable = React.forwardRef<AggloTreeTableHandles, AggloTreeTableProps>((props, ref) => {
+const AggloTreeTableInner = React.forwardRef<AggloTreeTableHandles, AggloTreeTableProps<any>>((props, ref) => {
   const {
     groupKeys,
     columns,
@@ -140,13 +131,13 @@ const AggloTreeTable = React.forwardRef<AggloTreeTableHandles, AggloTreeTablePro
 
   const expandDataIndex = expandable?.expandDataIndex ?? 'expand';
   const childrenColumnName = expandable?.childrenColumnName ?? 'children';
-  const keyField = rowKey || 'id';
+  const keyField = String(rowKey || 'id');
 
-  const [processedColumns, setProcessedColumns] = useState<VirtualTableColumn[]>(columns || []);
+  const [processedColumns, setProcessedColumns] = useState<VirtualTableColumn<any>[]>(columns || []);
   const [currentGroupKeys, setCurrentGroupKeys] = useState<string[]>(groupKeys || []);
-  const [currentAggregateKeys, setCurrentAggregateKeys] = useState<AggregateKeysType | undefined>(AggregateKeys);
+  const [currentAggregateKeys, setCurrentAggregateKeys] = useState<AggregateKeysType<any> | undefined>(AggregateKeys);
   const virtualTableRef = useRef<VirtualTableHandles>(null);
-  const previousColumnsRef = useRef<VirtualTableColumn[] | undefined>(columns);
+  const previousColumnsRef = useRef<VirtualTableColumn<any>[] | undefined>(columns);
   const previousGroupKeysRef = useRef<string[] | undefined>(groupKeys);
   const previousAggregateKeysRef = useRef<AggregateKeysType | undefined>(AggregateKeys);
 
@@ -190,7 +181,7 @@ const AggloTreeTable = React.forwardRef<AggloTreeTableHandles, AggloTreeTablePro
   // 派生数据直接由输入计算，避免 useEffect + setState 带来的空表闪烁与额外渲染
   const processedDataSource = useMemo(() => {
     if (!currentGroupKeys || currentGroupKeys.length < 1) return dataSource;
-    return buildAggregatedTree(
+    return buildAggregatedTree<any>(
       dataSource,
       currentGroupKeys,
       keyField,
@@ -243,7 +234,7 @@ const AggloTreeTable = React.forwardRef<AggloTreeTableHandles, AggloTreeTablePro
             />
           )}
 
-          <VirtualTable
+          <VirtualTable<any>
             ref={virtualTableRef}
             {...restProps}
             columns={processedColumns}
@@ -262,5 +253,9 @@ const AggloTreeTable = React.forwardRef<AggloTreeTableHandles, AggloTreeTablePro
     </>
   );
 });
+
+const AggloTreeTable = AggloTreeTableInner as unknown as <T extends object = RowRecord>(
+  props: AggloTreeTableProps<T> & React.RefAttributes<AggloTreeTableHandles>
+) => React.ReactElement;
 
 export default AggloTreeTable;

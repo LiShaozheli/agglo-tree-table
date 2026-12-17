@@ -184,9 +184,49 @@ const tree = buildAggregatedTree(rows, ['department', 'group'], 'id', 'expand', 
 
 ## 质量与测试
 
-- 31 个 Vitest + Testing Library 测试（6 个测试文件）覆盖聚合边界、多级分组、稳定 key、自定义子项字段、虚拟列表高度接线、默认展开列、行点击展开、数据更新后的全部展开、字符串列宽、父级列隐藏、列配置同步、数值展开 key、展开后的列宽保持。
+- 32 个 Vitest + Testing Library 运行时测试（6 个测试文件）覆盖聚合边界、多级分组、稳定 key、自定义子项字段、虚拟列表高度接线、默认展开列、行点击展开、键盘展开与 aria 状态、数据更新后的全部展开、字符串列宽、父级列隐藏、列配置同步、数值展开 key、展开后的列宽保持；另有泛型正反例类型测试。
 - 运行：`pnpm test`、`pnpm typecheck`、`pnpm build`。
 - 构建产物：`dist/index.es.js`、`dist/index.cjs.js`、`dist/index.d.ts`、`dist/style.css`。
+
+## TypeScript 泛型
+
+`AggloTreeTable<T>`、`VirtualTable<T>`、`VirtualTableColumn<T>`、`ExpandableProps<T>`、`AggregateKeysType<T>` 与树工具函数都支持行类型泛型，默认 `T = Record<string, any>`：
+
+```tsx | pure
+import { AggloTreeTable, type VirtualTableColumn } from 'agglo-tree-table';
+
+interface Position {
+  id: string;
+  department: string;
+  salary: string;
+  age: number;
+}
+
+const columns: VirtualTableColumn<Position>[] = [
+  { title: '部门', dataIndex: 'department', render: (_value, record) => `${record.department} (${record.age})` },
+  { title: '薪资', dataIndex: 'salary' },
+];
+
+<AggloTreeTable<Position>
+  rowKey="id"
+  columns={columns}
+  dataSource={positions}
+  groupKeys={['department']}
+  AggregateKeys={{ addBNkeys: ['salary'], addkeys: ['age'] }}
+  sort={(a, b) => a.age - b.age}
+  onRow={record => ({ 'data-age': record.age })}
+  expandable={{ expandIcon: (_open, _value, record) => record.id }}
+/>;
+```
+
+- `rowKey`、列 `dataIndex`、`groupKeys`、`AggregateKeys`、`sort` 访问的字段以及 `render` / `onCellClick` / `onRow` / `expandIcon` 的 `record` 都受 `T` 约束。
+- 不写显式泛型时 `T` 从 `dataSource` 推断；`NoInferRow<T>` 避免列配置干扰推断，并兼容未内置 `NoInfer` 的 TypeScript 版本。
+
+## 无障碍基础
+
+- 表格使用 `role="table"` / `row` / `columnheader` / `cell` 语义；展开列单元格使用 `role="button"`、`aria-expanded` 与展开/收起 `aria-label`，支持 `Enter` / `Space` 切换。
+- `expandRowByClick` 行自身支持 `Enter` / `Space` 展开（按钮、链接、输入框等交互元素不触发行展开）。
+- `ColumnManager` 与 `GroupManager` 的主要按钮、勾选框、选择框支持 `aria-label` 与基础键盘操作；复杂拖拽的完整键盘化暂不在支持范围内。
 
 ## 使用场景
 

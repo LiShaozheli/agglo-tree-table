@@ -197,10 +197,27 @@ describe('VirtualTable behavior regressions', () => {
             children: [{ title: 'Child', dataIndex: 'child', width: 100 }],
           },
         ]}
-        dataSource={[{ id: '1', child: 'value' }]}
+        dataSource={[{ id: '1', group: 'group-value', child: 'value' }]}
       />
     );
     expect(screen.queryByTestId('header-group')).toBeNull();
     expect(screen.queryByTestId('header-child')).toBeNull();
+  });
+
+  it('exposes the expand cell as a keyboard-operable button with aria-expanded', () => {
+    render(
+      <VirtualTable
+        rowKey="id"
+        columns={[{ title: 'Name', dataIndex: 'name', width: 100 }]}
+        dataSource={treeA}
+        expandable={{ showExpandAll: true }}
+      />
+    );
+    const expandCell = document.querySelector('[role="button"][aria-expanded]');
+    expect(expandCell).not.toBeNull();
+    expect(expandCell?.getAttribute('aria-expanded')).toBe('false');
+    fireEvent.keyDown(expandCell as Element, { key: 'Enter' });
+    expect(screen.getByText('childA')).toBeTruthy();
+    expect(document.querySelector('[role="button"][aria-expanded]')?.getAttribute('aria-expanded')).toBe('true');
   });
 });

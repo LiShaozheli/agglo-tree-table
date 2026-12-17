@@ -312,6 +312,54 @@ const tree = buildAggregatedTree(rows, ['department', 'group'], 'id', 'expand', 
 | `buildAggregatedTree(...)` | 分组 + 聚合 + 排序的一次性入口 |
 | `TreeClass` | 兼容旧版本的类包装；`creatTreeData` 保留，另提供拼写正确的 `createTreeData` |
 
+### TypeScript 泛型
+
+`VirtualTable`、`AggloTreeTable`、`VirtualTableColumn`、`ExpandableProps`、`AggregateKeysType` 与纯函数工具均支持行类型泛型 `T`（默认 `Record<string, any>`）：
+
+```tsx
+import { AggloTreeTable, type VirtualTableColumn } from 'agglo-tree-table';
+
+interface Position {
+  id: string;
+  department: string;
+  group: string;
+  salary: string;
+  age: number;
+}
+
+const columns: VirtualTableColumn<Position>[] = [
+  {
+    title: '部门',
+    dataIndex: 'department',
+    render: (_value, record) => `${record.department} / ${record.group}`,
+  },
+  { title: '薪资', dataIndex: 'salary' },
+  { title: '年龄', dataIndex: 'age' },
+];
+
+<AggloTreeTable<Position>
+  rowKey="id"
+  columns={columns}
+  dataSource={positions}
+  groupKeys={['department', 'group']}
+  AggregateKeys={{ addBNkeys: ['salary'], addkeys: ['age'] }}
+  sort={(a, b) => a.age - b.age}
+  onRow={record => ({ 'data-age': record.age })}
+  expandable={{ expandIcon: (_open, _value, record) => record.id }}
+/>;
+```
+
+- `rowKey`、列 `dataIndex`、`groupKeys`、`AggregateKeys` 都会按 `T` 的字段校验；写错字段名会在编译期报错。
+- `render` / `onCellClick` 的 `record`、`onRow`、`expandIcon` 的 `record`、`sort(a, b)` 都得到 `T` 类型。
+- 不写显式类型参数时，`T` 从 `dataSource` 推断；没有 `dataSource` 时退回 `Record<string, any>`。
+- 旧版 TypeScript 兼容性：泛型约束不依赖 TS 5.4 的内置 `NoInfer`，包内提供了等价的 `NoInferRow<T>`。
+
+### 无障碍基础
+
+- `VirtualTable` 使用 `role="table" / "row" / "columnheader" / "cell"` 语义；展开列单元格是 `role="button"`，带 `aria-expanded` 与“展开当前行/收起当前行”标签，支持 `Enter` / `Space` 切换。
+- `expandRowByClick=true` 时行本身可通过 `Enter` / `Space` 展开；按钮、链接、输入框等交互元素不会触发行展开。
+- `ColumnManager` 的列管理开关、分组展开按钮与列勾选框，以及 `GroupManager` 的添加/移除控件都带基础 `aria-label` / `role` / 键盘 `Enter`、`Space` 操作；复杂拖拽的完整键盘化仍不在当前范围内。
+
 ## 开发与测试
 
 ```bash
@@ -337,7 +385,7 @@ pnpm docs:build
 pnpm docs:dev
 ```
 
-测试覆盖聚合精度（BigNumber 边界、数字字符串、空值相等判断）、多级分组、稳定分组 key、不可变更新、自定义子项字段，以及 VirtualTable 的虚拟列表高度接线、默认展开列、行点击展开、数据更新后的全部展开、字符串列宽、父级列隐藏、列配置同步、数值展开 key 归一化和展开状态变化后列宽保持（共 31 个测试）。提交前请至少执行 `pnpm typecheck`、`pnpm test` 和 `pnpm build`。
+测试覆盖聚合精度（BigNumber 边界、数字字符串、空值相等判断）、多级分组、稳定分组 key、不可变更新、自定义子项字段，以及 VirtualTable 的虚拟列表高度接线、默认展开列、行点击展开、键盘展开与 aria 状态、数据更新后的全部展开、字符串列宽、父级列隐藏、列配置同步、数值展开 key 归一化和展开状态变化后列宽保持（共 32 个运行时测试 + TypeScript 泛型正反例类型测试）。提交前请至少执行 `pnpm typecheck`、`pnpm test` 和 `pnpm build`。
 
 变更记录见 [CHANGELOG.md](CHANGELOG.md)。
 

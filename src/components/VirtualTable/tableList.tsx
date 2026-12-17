@@ -36,6 +36,9 @@ interface TableListProps {
   /** Children column name */
   /** 子项列名称 */
   childrenColumnName?: string;
+  /** Data index used by the built-in expand column */
+  /** 内置展开列的 dataIndex */
+  expandDataIndex?: string;
   /** Height of each row */
   /** 每行的高度 */
   rowHeight?: number;
@@ -87,6 +90,7 @@ const TableList = (props: TableListProps) => {
     onToggleExpand,
     rowHeight,
     childrenColumnName,
+    expandDataIndex,
     onRow,
     theme = predefinedThemes.light, // 默认使用明亮模式
   } = props;
@@ -149,11 +153,25 @@ const TableList = (props: TableListProps) => {
     const hasChildren = Array.isArray(children) && children.length > 0;
     const userRowProps = onRow ? onRow(dataItem, index) : {};
     const { onClick: userOnClick, ...restRowProps } = userRowProps || {};
+    const rowIsExpanded = expanded.includes(String(dataItem[rowKey]));
 
     return (
       <div
         key={dataItem[rowKey]}
         className="agglo-tree-table-row"
+        role="row"
+        tabIndex={expandRowByClick && hasChildren ? 0 : undefined}
+        onKeyDown={
+          expandRowByClick && hasChildren
+            ? (event: React.KeyboardEvent<HTMLDivElement>) => {
+                if (event.target !== event.currentTarget) return;
+                if (event.key === 'Enter' || event.key === ' ') {
+                  event.preventDefault();
+                  onToggleExpand?.(String(dataItem[rowKey]), expanded);
+                }
+              }
+            : undefined
+        }
         style={{
           backgroundColor: index % 2 === 0
             ? theme.bodyBgColor || '#ffffff'
@@ -176,24 +194,45 @@ const TableList = (props: TableListProps) => {
         }}
       >
         {columns.map((column, colIndex) => (
-          <div
-            key={`${dataItem[rowKey]}-${column.dataIndex}`}
-            className="agglo-tree-table-cell"
-            data-dataindex={column.dataIndex}
-            style={{
-              width: column.width,
-              // 只为非最后一列添加右边框
-              borderRight: colIndex < columns.length - 1 ? getColumnBorderStyle() : 'none',
-            }}
-            onClick={
-              column.onCellClick
-                ? (event: React.MouseEvent<HTMLDivElement>) => {
-                    event.stopPropagation();
-                    column.onCellClick?.(dataItem, index, expanded, dataItem._layer);
-                  }
-                : undefined
-            }
-          >
+          (() => {
+            const isExpandCell = expandDataIndex !== undefined && column.dataIndex === expandDataIndex;
+            const expandableCell = isExpandCell && hasChildren;
+            const interactive = Boolean(column.onCellClick) || expandableCell;
+            const handleCellAction = () => column.onCellClick?.(dataItem, index, expanded, dataItem._layer);
+            return (
+              <div
+                key={`${dataItem[rowKey]}-${column.dataIndex}`}
+                className="agglo-tree-table-cell"
+                data-dataindex={column.dataIndex}
+                role={expandableCell ? 'button' : 'cell'}
+                tabIndex={interactive ? 0 : undefined}
+                aria-expanded={expandableCell ? rowIsExpanded : undefined}
+                aria-label={expandableCell ? (rowIsExpanded ? '收起当前行' : '展开当前行') : undefined}
+                style={{
+                  width: column.width,
+                  // 只为非最后一列添加右边框
+                  borderRight: colIndex < columns.length - 1 ? getColumnBorderStyle() : 'none',
+                }}
+                onClick={
+                  column.onCellClick
+                    ? (event: React.MouseEvent<HTMLDivElement>) => {
+                        event.stopPropagation();
+                        handleCellAction();
+                      }
+                    : undefined
+                }
+                onKeyDown={
+                  interactive
+                    ? (event: React.KeyboardEvent<HTMLDivElement>) => {
+                        if (event.key === 'Enter' || event.key === ' ') {
+                          event.preventDefault();
+                          event.stopPropagation();
+                          handleCellAction();
+                        }
+                      }
+                    : undefined
+                }
+              >
             <div className={`agglo-tree-table-cell-inner ${
               column.align === 'right' ? 'agglo-tree-table-cell-inner-right' : 
                 column.align === 'left' ? 'agglo-tree-table-cell-inner-left' : 
@@ -207,7 +246,9 @@ const TableList = (props: TableListProps) => {
                 : column.dataIndex ? dataItem[column.dataIndex] : ''}
 
             </div>
-          </div>
+              </div>
+            );
+          })()
         ))}
       </div>
     );

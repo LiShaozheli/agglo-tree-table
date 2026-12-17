@@ -4,29 +4,37 @@ import BN from 'bignumber.js';
  * Type definition for tree data structure
  * 树形数据结构的类型定义
  */
-export interface DataTreeType extends Record<string, any> {
+export type DataTreeType<T extends object = Record<string, any>> = Partial<T> & {
   /** Expand data index */
   /** 展开数据索引 */
   expandDataIndex?: string | number;
   /** Children nodes */
   /** 子节点 */
-  children?: DataTreeType[];
-}
+  children?: DataTreeType<T>[];
+  /** Count written by aggregation */
+  length?: number;
+  /** Internal group key marker */
+  _rowKey_?: string;
+  [key: string]: any;
+};
 
 /**
  * Aggregation configuration.
  * 聚合配置。
  */
-export interface AggregateKeysConfig {
+export interface AggregateKeysConfig<T extends object = Record<string, any>> {
   /** Keys summed with JavaScript numbers. 使用普通数值求和的键 */
-  addkeys?: string[];
+  addkeys?: Array<Extract<keyof T, string>>;
   /** Keys summed with BigNumber and returned as exact decimal strings. 使用 BigNumber 精确求和并返回十进制字符串的键 */
-  addBNkeys?: string[];
+  addBNkeys?: Array<Extract<keyof T, string>>;
   /** Keys displayed only when all children have the same value. 仅当所有子项值相同时展示的键 */
-  equalKeys?: string[];
+  equalKeys?: Array<Extract<keyof T, string>>;
 }
 
-export type TreeSort = (a: DataTreeType, b: DataTreeType) => number;
+export type TreeSort<T extends object = Record<string, any>> = (
+  a: T,
+  b: T
+) => number;
 
 const GROUP_KEY_PREFIX = '__agglo_group__:';
 
@@ -56,9 +64,9 @@ function makeGroupRowKey(groupPath: unknown[]): string {
   return `${GROUP_KEY_PREFIX}${groupPath.map(encodeGroupValue).join('|')}`;
 }
 
-function getChildren(node: DataTreeType, childrenColumnName = 'children'): DataTreeType[] {
-  const children = node[childrenColumnName];
-  return Array.isArray(children) ? children : [];
+function getChildren<T extends object>(node: DataTreeType<T>, childrenColumnName = 'children'): DataTreeType<T>[] {
+  const children = node[childrenColumnName as string];
+  return Array.isArray(children) ? (children as DataTreeType<T>[]) : [];
 }
 
 /**
@@ -73,33 +81,38 @@ function getChildren(node: DataTreeType, childrenColumnName = 'children'): DataT
  * O(n * groupKeys.length)；分组行 key 由完整分组路径生成，稳定且不会因
  * 数据顺序变化而改变。
  */
-export function buildGroupedTree(
-  dataSource: Array<Record<string, any>>,
-  keys: string[],
+export function buildGroupedTree<T extends object = Record<string, any>>(
+  dataSource: T[],
+  keys: Array<Extract<keyof T, string>>,
   rowKey: string,
   expandDataIndex: string,
   childrenColumnName = 'children'
-): DataTreeType[] {
+): DataTreeType<T>[] {
   if (!Array.isArray(dataSource) || dataSource.length === 0) return [];
   if (!Array.isArray(keys) || keys.length === 0) {
-    return dataSource.map(row => ({ ...row }));
+    return dataSource.map(row => ({ ...row }) as DataTreeType<T>);
   }
 
-  const root: DataTreeType[] = [];
-  const childrenIndex = new WeakMap<DataTreeType[], Map<unknown, DataTreeType>>();
+  const root: DataTreeType<T>[] = [];
+  const childrenIndex = new WeakMap<DataTreeType<T>[], Map<unknown, DataTreeType<T>>>();
 
-  const indexFor = (parent: DataTreeType[]): Map<unknown, DataTreeType> => {
+  const indexFor = (parent: DataTreeType<T>[]): Map<unknown, DataTreeType<T>> => {
     let index = childrenIndex.get(parent);
     if (!index) {
-      index = new Map<unknown, DataTreeType>();
+      index = new Map<unknown, DataTreeType<T>>();
       childrenIndex.set(parent, index);
     }
     return index;
   };
 
-  const append = (parent: DataTreeType[], row: Record<string, any>, pathKeys: string[], groupPath: unknown[]): void => {
+  const append = (
+    parent: DataTreeType<T>[],
+    row: T,
+    pathKeys: Array<Extract<keyof T, string>>,
+    groupPath: unknown[]
+  ): void => {
     const [groupKey, ...restKeys] = pathKeys;
-    const groupValue = row[groupKey];
+    const groupValue = (row as Record<string, any>)[groupKey];
     const index = indexFor(parent);
     let groupNode = index.get(groupValue);
 
@@ -109,16 +122,16 @@ export function buildGroupedTree(
         [expandDataIndex]: groupValue,
         [childrenColumnName]: [],
         [rowKey]: makeGroupRowKey(nextPath),
-        _rowKey_: groupKey,
-      } as DataTreeType;
+        _rowKey_: String(groupKey),
+      } as DataTreeType<T>;
       index.set(groupValue, groupNode);
       parent.push(groupNode);
     }
 
     if (restKeys.length > 0) {
-      append(groupNode[childrenColumnName] as DataTreeType[], row, restKeys, [...groupPath, groupValue]);
+      append(groupNode[childrenColumnName as string] as DataTreeType<T>[], row, restKeys, [...groupPath, groupValue]);
     } else {
-      (groupNode[childrenColumnName] as DataTreeType[]).push({ ...row });
+      (groupNode[childrenColumnName as string] as DataTreeType<T>[]).push({ ...row } as DataTreeType<T>);
     }
   };
 
@@ -134,62 +147,68 @@ export function buildGroupedTree(
  * 对树做聚合与排序，不修改输入节点。`addBNkeys` 全程使用 BigNumber 累加，
  * 最终返回精确的十进制字符串；`addkeys` 返回 JavaScript number。
  */
-export function aggregateTree(
-  tree: DataTreeType[],
-  aggregateKeys: AggregateKeysConfig = {},
-  sort?: TreeSort,
+export function aggregateTree<T extends object = Record<string, any>>(
+  tree: DataTreeType<any>[],
+  aggregateKeys: AggregateKeysConfig<T> = {},
+  sort?: TreeSort<T>,
   childrenColumnName = 'children'
-): DataTreeType[] {
+): DataTreeType<T>[] {
   if (!Array.isArray(tree)) return [];
 
   const { addkeys = [], addBNkeys = [], equalKeys = [] } = aggregateKeys || {};
   const bnOnlyKeys = addBNkeys.filter(key => !addkeys.includes(key));
   const equalOnlyKeys = equalKeys.filter(key => !addkeys.includes(key) && !addBNkeys.includes(key));
 
-  const visit = (nodes: DataTreeType[]): DataTreeType[] => {
+  const visit = (nodes: DataTreeType<any>[]): DataTreeType<T>[] => {
     const aggregated = nodes.map(node => {
-      const rawChildren = node[childrenColumnName];
+      const rawChildren = node[childrenColumnName as string];
       const sourceChildren = getChildren(node, childrenColumnName);
       if (!Array.isArray(rawChildren) || sourceChildren.length === 0) {
-        return { ...node };
+        return { ...node } as DataTreeType<T>;
       }
 
       const children = visit(sourceChildren);
-      const next: DataTreeType = { ...node, [childrenColumnName]: children };
+      const next = { ...node, [childrenColumnName]: children } as DataTreeType<T>;
+      const nextRecord = next as Record<string, any>;
       let count = 0;
 
       children.forEach(child => {
         count += safeNumber(child.length || getChildren(child, childrenColumnName).length);
       });
-      next.length = count;
+      nextRecord.length = count;
 
       addkeys.forEach(key => {
-        next[key] = children.reduce((sum, child) => sum + safeNumber(child[key]), 0);
+        const field = String(key);
+        nextRecord[field] = children.reduce((sum, child) => sum + safeNumber((child as Record<string, any>)[field]), 0);
       });
 
       bnOnlyKeys.forEach(key => {
+        const field = String(key);
         const total = children.reduce((sum, child) => {
-          const value = child[key];
+          const value = (child as Record<string, any>)[field];
           if (value === null || value === undefined || value === '') return sum;
           return sum.plus(value instanceof BN ? value : new BN(String(value)));
         }, new BN(0));
-        next[key] = total.toString();
+        nextRecord[field] = total.toString();
       });
 
       equalOnlyKeys.forEach(key => {
+        const field = String(key);
         if (children.length === 0) {
-          next[key] = undefined;
+          nextRecord[field] = undefined;
           return;
         }
-        const first = children[0][key];
-        const allSame = children.every(child => child[key] === first);
-        next[key] = allSame ? first : '';
+        const first = (children[0] as Record<string, any>)[field];
+        const allSame = children.every(child => (child as Record<string, any>)[field] === first);
+        nextRecord[field] = allSame ? first : '';
       });
 
       return next;
     });
 
-    return typeof sort === 'function' ? [...aggregated].sort(sort) : aggregated;
+    return typeof sort === 'function'
+      ? [...aggregated].sort(sort as unknown as (a: DataTreeType<T>, b: DataTreeType<T>) => number)
+      : aggregated;
   };
 
   return visit(tree);
@@ -199,15 +218,15 @@ export function aggregateTree(
  * One-shot pipeline: group flat rows, then aggregate and sort the resulting tree.
  * 组合入口：先对平面数据分组，再聚合与排序。
  */
-export function buildAggregatedTree(
-  dataSource: Array<Record<string, any>>,
-  keys: string[],
+export function buildAggregatedTree<T extends object = Record<string, any>>(
+  dataSource: T[],
+  keys: Array<Extract<keyof T, string>>,
   rowKey: string,
   expandDataIndex: string,
-  aggregateKeys?: AggregateKeysConfig,
-  sort?: TreeSort,
+  aggregateKeys?: AggregateKeysConfig<T>,
+  sort?: TreeSort<T>,
   childrenColumnName = 'children'
-): DataTreeType[] {
+): DataTreeType<T>[] {
   const grouped = buildGroupedTree(dataSource, keys, rowKey, expandDataIndex, childrenColumnName);
   if (!aggregateKeys) return grouped;
   return aggregateTree(grouped, aggregateKeys, sort, childrenColumnName);
@@ -224,10 +243,10 @@ export function buildAggregatedTree(
  * 新代码优先使用纯函数 `buildGroupedTree` / `aggregateTree` /
  * `buildAggregatedTree`；该类保留用于兼容旧版本的调用方式。
  */
-export class TreeClass {
+export class TreeClass<T extends object = Record<string, any>> {
   /** Tree data */
   /** 树形数据 */
-  public treeData: DataTreeType[];
+  public treeData: DataTreeType<T>[];
 
   constructor() {
     this.treeData = [];
@@ -238,8 +257,8 @@ export class TreeClass {
    * 从平面数据源创建树形数据。
    */
   public creatTreeData = (
-    dataSource: Array<Record<string, any>>,
-    keys: string[],
+    dataSource: T[],
+    keys: Array<Extract<keyof T, string>>,
     rowKey: string,
     expandDataIndex = 'expand',
     childrenColumnName = 'children'
@@ -249,8 +268,8 @@ export class TreeClass {
 
   /** Correctly-spelled alias for `creatTreeData`. */
   public createTreeData = (
-    dataSource: Array<Record<string, any>>,
-    keys: string[],
+    dataSource: T[],
+    keys: Array<Extract<keyof T, string>>,
     rowKey: string,
     expandDataIndex = 'expand',
     childrenColumnName = 'children'
@@ -263,47 +282,51 @@ export class TreeClass {
    * 对树分支做聚合，保留用于兼容旧调用。
    */
   public addTreeData = (
-    tree: DataTreeType[],
-    aggregateKeys: AggregateKeysConfig,
-    treeItem?: DataTreeType,
-    sort?: TreeSort,
+    tree: DataTreeType<T>[],
+    aggregateKeys: AggregateKeysConfig<T>,
+    treeItem?: DataTreeType<T>,
+    sort?: TreeSort<T>,
     childrenColumnName = 'children'
-  ): DataTreeType | DataTreeType[] => {
-    if (!Array.isArray(tree) || tree.length === 0) return treeItem ? { ...treeItem } : [];
-    const aggregated = aggregateTree(tree, aggregateKeys, sort, childrenColumnName);
+  ): DataTreeType<T> | DataTreeType<T>[] => {
+    if (!Array.isArray(tree) || tree.length === 0) return treeItem ? ({ ...treeItem } as DataTreeType<T>) : [];
+    const aggregated = aggregateTree<T>(tree, aggregateKeys, sort, childrenColumnName);
     if (!treeItem) return aggregated;
 
     const children = aggregated;
-    const next: DataTreeType = { ...treeItem, [childrenColumnName]: children };
+    const next = { ...treeItem, [childrenColumnName]: children } as DataTreeType<T>;
+    const nextRecord = next as Record<string, any>;
     let count = 0;
     children.forEach(child => {
         count += safeNumber(child.length || getChildren(child, childrenColumnName).length);
     });
-    next.length = count;
+    nextRecord.length = count;
 
     const { addkeys = [], addBNkeys = [], equalKeys = [] } = aggregateKeys || {};
     addkeys.forEach(key => {
-      next[key] = children.reduce((sum, child) => sum + safeNumber(child[key]), 0);
+      const field = String(key);
+      nextRecord[field] = children.reduce((sum, child) => sum + safeNumber((child as Record<string, any>)[field]), 0);
     });
     addBNkeys
       .filter(key => !addkeys.includes(key))
       .forEach(key => {
+        const field = String(key);
         const total = children.reduce((sum, child) => {
-          const value = child[key];
+          const value = (child as Record<string, any>)[field];
           if (value === null || value === undefined || value === '') return sum;
           return sum.plus(value instanceof BN ? value : new BN(String(value)));
         }, new BN(0));
-        next[key] = total.toString();
+        nextRecord[field] = total.toString();
       });
     equalKeys
       .filter(key => !addkeys.includes(key) && !addBNkeys.includes(key))
       .forEach(key => {
+        const field = String(key);
         if (children.length === 0) {
-          next[key] = undefined;
+          nextRecord[field] = undefined;
           return;
         }
-        const first = children[0][key];
-        next[key] = children.every(child => child[key] === first) ? first : '';
+        const first = (children[0] as Record<string, any>)[field];
+        nextRecord[field] = children.every(child => (child as Record<string, any>)[field] === first) ? first : '';
       });
     return next;
   };
@@ -312,8 +335,8 @@ export class TreeClass {
    * Aggregate the current tree and return a new tree array.
    * 聚合当前树并返回新的树数组。
    */
-  public addTree = (aggregateKeys: AggregateKeysConfig, sort?: TreeSort, childrenColumnName = 'children'): DataTreeType[] => {
-    this.treeData = aggregateTree(this.treeData, aggregateKeys, sort, childrenColumnName);
+  public addTree = (aggregateKeys: AggregateKeysConfig<T>, sort?: TreeSort<T>, childrenColumnName = 'children'): DataTreeType<T>[] => {
+    this.treeData = aggregateTree<T>(this.treeData, aggregateKeys, sort, childrenColumnName);
     return this.treeData;
   };
 }

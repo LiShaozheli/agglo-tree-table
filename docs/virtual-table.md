@@ -300,6 +300,7 @@ export default () => {
 - 只要数据中存在可展开子行，展开列默认显示；`expandRowByClick` 只控制是否支持点击整行展开，不再是展开列的显示开关。
 - `expandable.childrenColumnName` 支持自定义子项字段，展开图标的渲染、计数、展开 key 收集与 TableList 递归读取使用同一个字段名。
 - 列宽支持数字和带 `px` 的字符串；含百分比等无法换算的 CSS 宽度时不做整体等比缩放，避免宽度被算成 0。
+- `VirtualTable<T>` 与 `VirtualTableColumn<T>` 支持行类型泛型；表格、行、表头与单元格带基础 ARIA 语义，展开列支持 Enter / Space 键盘切换并暴露 `aria-expanded`。
 
 ### VirtualTableHandles
 

@@ -3,7 +3,7 @@ import ResizeObserver from 'rc-resize-observer';
 import { CaretRightOutlined, PlusSquareOutlined, MinusSquareOutlined } from '@ant-design/icons';
 import type { TableTheme } from './themes';
 import type { ReactNode } from 'react';
-import type { VirtualTableColumn } from './types';
+import type { NoInferRow, RowRecord, VirtualTableColumn, VirtualTableKey } from './types';
 import TableList from './tableList';
 import TableHeader from './tableHeader';
 import { predefinedThemes } from './themes';
@@ -15,7 +15,7 @@ export type { VirtualTableColumn };
  * Configuration for expandable rows
  * 可展开行配置
  */
-export interface ExpandableProps {
+export interface ExpandableProps<T extends object = RowRecord> {
   /** Default expanded row keys */
   /** 默认展开的行键 */
   defaultExpandedRowKeys?: string[];
@@ -39,7 +39,7 @@ export interface ExpandableProps {
   expandColumnTitle?: ReactNode;
   /** Custom expand icon renderer */
   /** 自定义展开图标渲染器 */
-  expandIcon?: (isExpend: boolean, value: ReactNode, record: Record<string, any>) => ReactNode;
+  expandIcon?: (isExpend: boolean, value: ReactNode, record: T) => ReactNode;
   /** Whether to show expand all/collapse all buttons */
   /** 是否显示全部展开/收起按钮 */
   showExpandAll?: boolean;
@@ -55,16 +55,16 @@ export interface ExpandableProps {
  * Props for the VirtualTable component
  * VirtualTable 组件的 Props
  */
-export interface VirtualTableProps {
+export interface VirtualTableProps<T extends object = RowRecord> {
   /** Unique row key */
   /** 唯一行键 */
-  rowKey: string;
+  rowKey: VirtualTableKey<NoInferRow<T>>;
   /** Table columns configuration */
   /** 表格列配置 */
-  columns?: VirtualTableColumn[];
+  columns?: VirtualTableColumn<NoInferRow<T>>[];
   /** Table data source */
   /** 表格数据源 */
-  dataSource?: Array<Record<string, any>>;
+  dataSource?: T[];
   /** Height of each row */
   /** 每行的高度 */
   rowHeight?: number;
@@ -76,13 +76,13 @@ export interface VirtualTableProps {
   height?: number | string;
   /** Row event handler */
   /** 行事件处理器 */
-  onRow?: (record: any, index: any) => Record<string, any>;
+  onRow?: (record: NoInferRow<T>, index: number) => Record<string, any>;
   /** Loading state */
   /** 加载状态 */
   loading?: boolean;
   /** Expandable configuration */
   /** 可展开配置 */
-  expandable?: ExpandableProps;
+  expandable?: ExpandableProps<NoInferRow<T>>;
   /** Table theme */
   /** 表格主题 */
   theme?: 'default' | 'antd' | 'agGrid' | 'light' | 'dark' | TableTheme;
@@ -148,8 +148,9 @@ const countLeafColumns = (columns: VirtualTableColumn[]): number =>
  *   rowKey="id"
  * />
  * ```
+ * @template T Row record type
  */
-const VirtualTable = forwardRef<VirtualTableHandles, VirtualTableProps>((props, ref) => {
+const VirtualTableInner = forwardRef<VirtualTableHandles, VirtualTableProps<any>>((props, ref) => {
   const {
     rowKey,
     columns = [],
@@ -548,7 +549,7 @@ const VirtualTable = forwardRef<VirtualTableHandles, VirtualTableProps>((props, 
           height,
         }}
       >
-        <div className="virtual-table-min-width">
+        <div className="virtual-table-min-width" role="table">
           <TableHeader
             columns={visibleColumns}
             headerRowHeight={headerRowHeight}
@@ -578,6 +579,7 @@ const VirtualTable = forwardRef<VirtualTableHandles, VirtualTableProps>((props, 
               onToggleExpand={isOrNotExpend}
               rowHeight={rowHeight}
               childrenColumnName={childrenColumnName}
+              expandDataIndex={expandDataIndex}
               onRow={onRow}
               theme={tableTheme}
             />
@@ -588,4 +590,10 @@ const VirtualTable = forwardRef<VirtualTableHandles, VirtualTableProps>((props, 
   );
 });
 
-export default memo(VirtualTable);
+const VirtualTable = VirtualTableInner as unknown as <T extends object = RowRecord>(
+  props: VirtualTableProps<T> & React.RefAttributes<VirtualTableHandles>
+) => React.ReactElement;
+
+const MemoVirtualTable = memo(VirtualTable);
+
+export default MemoVirtualTable as unknown as typeof VirtualTable;

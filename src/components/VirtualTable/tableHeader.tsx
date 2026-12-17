@@ -176,6 +176,7 @@ const TableHeader: FC<TableHeaderProps> = props => {
 
     return (
       <div
+        role="row"
         style={{
           display: 'flex',
           backgroundColor: theme.headerBgColor,
@@ -210,6 +211,7 @@ const TableHeader: FC<TableHeaderProps> = props => {
             return (
               <div
                 key={column.dataIndex || index}
+                role="columnheader"
                 style={{
                   width: computedWidth,
                   borderRight: index < oldColumns.length - 1 ? getHeaderColumnBorderStyle() : 'none',
@@ -234,6 +236,7 @@ const TableHeader: FC<TableHeaderProps> = props => {
             return (
               <div
                 key={column.dataIndex || index}
+                role="columnheader"
                 style={{
                   width: column.width,
                   borderRight: index < oldColumns.length - 1 ? getHeaderColumnBorderStyle() : 'none',

@@ -31,7 +31,7 @@ features:
     description: 列显示/隐藏、拖拽排序、分组与聚合配置；切换可见性保留 render 与 ReactNode 标题
   - title: 双格式构建
     emoji: 📦
-    description: 输出 ESM、CJS、类型声明与样式文件，带 Vitest 单元测试
+    description: 输出 ESM、CJS、类型声明与样式文件，带行类型泛型、Vitest 测试与基础键盘无障碍
 ---
 
 ## 从这里开始

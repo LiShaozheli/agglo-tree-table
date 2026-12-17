@@ -193,6 +193,15 @@ const GroupManager: React.FC<GroupManagerProps> = ({
             <span>{key}</span>
             <span 
               onClick={() => handleRemoveGroupKey(key)}
+              role="button"
+              tabIndex={0}
+              aria-label={`移除分组字段 ${key}`}
+              onKeyDown={(event) => {
+                if (event.key === 'Enter' || event.key === ' ') {
+                  event.preventDefault();
+                  handleRemoveGroupKey(key);
+                }
+              }}
               style={{ 
                 marginLeft: '6px', 
                 cursor: 'pointer',
@@ -205,6 +214,7 @@ const GroupManager: React.FC<GroupManagerProps> = ({
         ))}
         <select
           onChange={handleGroupKeyChange}
+          aria-label="添加分组字段"
           style={{
             minWidth: '80px',
             padding: '2px 4px',
@@ -236,6 +246,15 @@ const GroupManager: React.FC<GroupManagerProps> = ({
             <span>{key}</span>
             <span 
               onClick={() => handleRemoveAddKey(key, false)}
+              role="button"
+              tabIndex={0}
+              aria-label={`移除普通求和字段 ${key}`}
+              onKeyDown={(event) => {
+                if (event.key === 'Enter' || event.key === ' ') {
+                  event.preventDefault();
+                  handleRemoveAddKey(key, false);
+                }
+              }}
               title="移除普通求和字段"
               style={{ 
                 marginLeft: '6px', 
@@ -264,6 +283,15 @@ const GroupManager: React.FC<GroupManagerProps> = ({
             <span>{key}</span>
             <span 
               onClick={() => handleRemoveAddKey(key, true)}
+              role="button"
+              tabIndex={0}
+              aria-label={`移除高精度求和字段 ${key}`}
+              onKeyDown={(event) => {
+                if (event.key === 'Enter' || event.key === ' ') {
+                  event.preventDefault();
+                  handleRemoveAddKey(key, true);
+                }
+              }}
               style={{ 
                 marginLeft: '6px', 
                 cursor: 'pointer',
@@ -276,6 +304,7 @@ const GroupManager: React.FC<GroupManagerProps> = ({
         ))}
         <select
           onChange={handleAddKeyChange}
+          aria-label={useHighPrecision ? '添加高精度聚合字段' : '添加普通求和字段'}
           style={{
             minWidth: '80px',
             padding: '2px 4px',
@@ -307,6 +336,15 @@ const GroupManager: React.FC<GroupManagerProps> = ({
             <span>{key}</span>
             <span 
               onClick={() => handleRemoveEqualKey(key)}
+              role="button"
+              tabIndex={0}
+              aria-label={`移除相等字段 ${key}`}
+              onKeyDown={(event) => {
+                if (event.key === 'Enter' || event.key === ' ') {
+                  event.preventDefault();
+                  handleRemoveEqualKey(key);
+                }
+              }}
               style={{ 
                 marginLeft: '6px', 
                 cursor: 'pointer',
@@ -319,6 +357,7 @@ const GroupManager: React.FC<GroupManagerProps> = ({
         ))}
         <select
           onChange={handleEqualKeyChange}
+          aria-label="添加仅当子项相等时才显示的字段"
           style={{
             minWidth: '80px',
             padding: '2px 4px',

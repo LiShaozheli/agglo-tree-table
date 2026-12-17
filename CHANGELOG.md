@@ -17,11 +17,13 @@
 - `ColumnManager` 支持把子列拖到其他父分组、把分组列连同子树拖到其他分组，并正确切换带 `dataIndex` 的父级列整组可见性；`GroupManager` 同时展示并可分别移除 `addkeys` 与 `addBNkeys` 标签。
 - `StickyContainer` 修复固定元素高度旧闭包问题，减少重复 DOM 扫描，并同步监听容器滚动与水平偏移；`TableHeader` 拖拽列宽时同步更新表头与单元格宽度。
 - 导出 `TableTheme`、`ColumnManager`、`GroupManager` 及其 Props 类型；React peer 范围收紧为 `^17 || ^18 || ^19`（构建产物使用 `react/jsx-runtime`）。
+- 完整行类型泛型：`VirtualTable<T>`、`AggloTreeTable<T>`、`VirtualTableColumn<T>`、`ExpandableProps<T>`、`AggregateKeysType<T>`、`DataTreeType<T>`、`AggregateKeysConfig<T>`、`TreeSort<T>`、`TreeClass<T>` 与 `buildGroupedTree<T>` / `buildAggregatedTree<T>`；`rowKey`、列 `dataIndex`、`groupKeys`、`AggregateKeys`、`sort` 及 `render` / `onCellClick` / `onRow` / `expandIcon` 的 `record` 受行类型约束，支持 `dataSource` 自动推断与显式 `<AggloTreeTable<Row>>`；新增 `NoInferRow<T>` 辅助类型。
+- 基础无障碍：表格、行、表头、单元格增加 `role="table"/"row"/"columnheader"/"cell"`；展开列使用 `role="button"`、`aria-expanded`、展开/收起标签并支持 Enter/Space；`expandRowByClick` 行支持 Enter/Space；ColumnManager / GroupManager 主要按钮、勾选框、选择框带 `aria-label` 与基础键盘操作。
 
 ### Added
 
 - 导出纯函数 `buildGroupedTree`、`aggregateTree`、`buildAggregatedTree` 及类型 `DataTreeType`、`AggregateKeysConfig`、`TreeSort`、`VirtualTableColumn`；`TreeClass` 保留为兼容包装并新增 `createTreeData` 拼写。
-- 引入 Vitest + Testing Library 单元测试（31 个测试、6 个测试文件），覆盖聚合精度/边界、分组稳定性、自定义子项字段、虚拟列表接线、默认展开、行点击展开、全部展开刷新、字符串列宽、父级隐藏、列配置同步、展开 key 归一化、列宽保持与列管理器跨父级移动。
+- 引入 Vitest + Testing Library 单元测试（32 个运行时测试、6 个测试文件）与泛型正反例类型测试（`src/type-inference.test-d.tsx`），覆盖聚合精度/边界、分组稳定性、自定义子项字段、虚拟列表接线、默认展开、行点击/键盘展开、aria 状态、全部展开刷新、字符串列宽、父级隐藏、列配置同步、展开 key 归一化、列宽保持与列管理器跨父级移动。
 - `typecheck` 脚本、`vitest.config.ts`、`packageManager` / `engines` 字段、库 `exports` 映射；修正 `main` 指向 `dist/index.cjs.js`，构建输出 `dist/index.es.js`、`dist/index.cjs.js`、`dist/index.d.ts`、`dist/style.css`。
 - README 补充“设计思想：由数据推导视图”、纯函数 API、测试说明，并移除未实现的 `displayColumns` 属性描述。
 - pnpm lockfile 升级到 v9，移除过期的 `yarn.lock`；构建外部化运行时依赖并关闭 `publicDir` 拷贝。

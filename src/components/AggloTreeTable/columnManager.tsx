@@ -361,15 +361,27 @@ const ColumnManager: React.FC<ColumnManagerProps> = ({
       [path]: !prev[path]
     }));
   };
+  const togglePanel = () => setIsOpen(open => !open);
 
   return (
     <>
       {/* 展开/收起按钮 */}
       <div
         ref={toggleButtonRef}
+        role="button"
+        tabIndex={0}
+        aria-expanded={isOpen}
+        aria-label={isOpen ? '收起列管理' : '展开列管理'}
         onClick={(e) => {
           e.stopPropagation();
-          setIsOpen(!isOpen);
+          togglePanel();
+        }}
+        onKeyDown={(e) => {
+          if (e.key === 'Enter' || e.key === ' ') {
+            e.preventDefault();
+            e.stopPropagation();
+            togglePanel();
+          }
         }}
         style={{
           background: theme?.headerBgColor || '#ffffff',
@@ -450,6 +462,7 @@ const ColumnManager: React.FC<ColumnManagerProps> = ({
           >
             <input
               type="checkbox"
+              aria-label="全选或取消全选所有列"
               checked={leafColumns.every(col => col.visible !== false)}
               onChange={(e) => {
                 e.stopPropagation();
@@ -583,10 +596,21 @@ const SortableTreeItem = ({
       {column.children && column.children.length > 0 ? (
         // 父级列显示展开/收起图标
         <span
+          role="button"
+          tabIndex={0}
+          aria-expanded={Boolean(expandedKeys[column.path])}
+          aria-label={expandedKeys[column.path] ? '收起列分组' : '展开列分组'}
           style={{ marginRight: '8px', cursor: 'pointer' }}
           onClick={(e) => {
             e.stopPropagation();
             toggleExpanded(column.path);
+          }}
+          onKeyDown={(e) => {
+            if (e.key === 'Enter' || e.key === ' ') {
+              e.preventDefault();
+              e.stopPropagation();
+              toggleExpanded(column.path);
+            }
           }}
         >
           {expandedKeys[column.path] ? '📂' : '📁'}
@@ -597,6 +621,7 @@ const SortableTreeItem = ({
       )}
       <input
         type="checkbox"
+        aria-label={`切换列 ${typeof column.title === 'string' ? column.title : column.path} 可见性`}
         checked={column.visible !== false}
         onChange={(e) => {
           e.stopPropagation();
