@@ -18,6 +18,47 @@
 - 金额、比例等字段需要精确求和 / 平均，不能接受浮点误差
 - 不同业务系统希望统一表格交互，同时允许动态列、拖拽调整列顺序和主题定制
 
+## 设计思想：由数据推导视图
+
+AggloTreeTable 把表格的展示和交互都看成数据变化的结果。组件内部不通过事件回调直接修改行节点或 DOM，而是维护少量可以由输入重新计算的状态，再由这些状态推导出当前视图。
+
+**输入数据与配置**
+
+- `dataSource`：原始行数据；
+- `columns` / `displayColumns`：列定义与可见列；
+- `groupKeys` / `AggregateKeys` / `sort`：分组层级、聚合规则与排序方式；
+- `expandable` / `expandedRowKeys`：展开配置与当前展开状态；
+- `theme`：主题配置，由 `predefinedThemes` 与自定义 token 合并成 `TableTheme`。
+
+**数据流**
+
+```text
+dataSource + groupKeys
+        │  TreeClass.creatTreeData
+        ▼
+   分组树 treeData
+        │  TreeClass.addTree(AggregateKeys, sort)
+        ▼
+processedDataSource（分组行 + 聚合汇总行）
+        │  VirtualTable（expandedRowKeys + 滚动位置 + 可见列）
+        ▼
+   当前可见行窗口 → DOM
+```
+
+具体实现中：
+
+1. `AggloTreeTable` 在 `useEffect` 中根据 `dataSource`、`currentGroupKeys`、`currentAggregateKeys`、`sort` 重新计算 `processedDataSource`。`TreeClass.creatTreeData` 负责按 `groupKeys` 生成多级分组树，`TreeClass.addTree` 负责普通求和（`addkeys`）、BigNumber 精确求和（`addBNkeys`）和全子项一致才展示（`equalKeys`）。
+2. `GroupManager` 和 `ColumnManager` 的用户操作分别通过 `setCurrentGroupKeys` / `setCurrentAggregateKeys` 和 `setProcessedColumns` 回写状态；`VirtualTable` 只根据处理后的行数据、列配置和当前展开 / 滚动状态计算需要渲染的可见行窗口。
+3. 展开、收起、全部展开、全部收起都只修改 `expandedRowKeys`，不直接持有某个 DOM 行或手工插入节点。相同的数据、配置和交互状态，必然得到相同的视图。
+
+这样拆分有三个直接收益：
+
+- **交互可预测**：分组、聚合、展开和列管理都在修改同一份状态，不存在绕过状态直接改界面的路径；
+- **计算可复用**：`TreeClass` 的分组与聚合是纯数据计算，可以独立测试，也可以被其他渲染层复用；
+- **性能边界清晰**：数据处理与“只渲染可见行”的虚拟化分离，大数据量下的优化集中在 `VirtualTable`，不会污染分组和聚合逻辑。
+
+组件越复杂（多级分组、精确聚合、虚拟滚动、动态列），越需要把状态和派生规则显式写出来。AggloTreeTable 的“数据决定视图”就体现在这条从 `dataSource` 到 `processedDataSource` 再到可见行窗口的推导链上。
+
 ## 设计要点
 
 - **虚拟化**：只渲染可视区域附近的行，展开/收起不会把整棵树的 DOM 全量挂出来
