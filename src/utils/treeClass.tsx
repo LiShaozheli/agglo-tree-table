@@ -56,8 +56,9 @@ function makeGroupRowKey(groupPath: unknown[]): string {
   return `${GROUP_KEY_PREFIX}${groupPath.map(encodeGroupValue).join('|')}`;
 }
 
-function getChildren(node: DataTreeType): DataTreeType[] {
-  return Array.isArray(node.children) ? node.children : [];
+function getChildren(node: DataTreeType, childrenColumnName = 'children'): DataTreeType[] {
+  const children = node[childrenColumnName];
+  return Array.isArray(children) ? children : [];
 }
 
 /**
@@ -76,7 +77,8 @@ export function buildGroupedTree(
   dataSource: Array<Record<string, any>>,
   keys: string[],
   rowKey: string,
-  expandDataIndex: string
+  expandDataIndex: string,
+  childrenColumnName = 'children'
 ): DataTreeType[] {
   if (!Array.isArray(dataSource) || dataSource.length === 0) return [];
   if (!Array.isArray(keys) || keys.length === 0) {
@@ -105,7 +107,7 @@ export function buildGroupedTree(
       const nextPath = [...groupPath, groupValue];
       groupNode = {
         [expandDataIndex]: groupValue,
-        children: [],
+        [childrenColumnName]: [],
         [rowKey]: makeGroupRowKey(nextPath),
         _rowKey_: groupKey,
       } as DataTreeType;
@@ -114,9 +116,9 @@ export function buildGroupedTree(
     }
 
     if (restKeys.length > 0) {
-      append(groupNode.children as DataTreeType[], row, restKeys, [...groupPath, groupValue]);
+      append(groupNode[childrenColumnName] as DataTreeType[], row, restKeys, [...groupPath, groupValue]);
     } else {
-      (groupNode.children as DataTreeType[]).push({ ...row });
+      (groupNode[childrenColumnName] as DataTreeType[]).push({ ...row });
     }
   };
 
@@ -135,7 +137,8 @@ export function buildGroupedTree(
 export function aggregateTree(
   tree: DataTreeType[],
   aggregateKeys: AggregateKeysConfig = {},
-  sort?: TreeSort
+  sort?: TreeSort,
+  childrenColumnName = 'children'
 ): DataTreeType[] {
   if (!Array.isArray(tree)) return [];
 
@@ -145,17 +148,18 @@ export function aggregateTree(
 
   const visit = (nodes: DataTreeType[]): DataTreeType[] => {
     const aggregated = nodes.map(node => {
-      const sourceChildren = getChildren(node);
-      if (!Array.isArray(node.children) || sourceChildren.length === 0) {
+      const rawChildren = node[childrenColumnName];
+      const sourceChildren = getChildren(node, childrenColumnName);
+      if (!Array.isArray(rawChildren) || sourceChildren.length === 0) {
         return { ...node };
       }
 
       const children = visit(sourceChildren);
-      const next: DataTreeType = { ...node, children };
+      const next: DataTreeType = { ...node, [childrenColumnName]: children };
       let count = 0;
 
       children.forEach(child => {
-        count += safeNumber(child.length || getChildren(child).length);
+        count += safeNumber(child.length || getChildren(child, childrenColumnName).length);
       });
       next.length = count;
 
@@ -201,11 +205,12 @@ export function buildAggregatedTree(
   rowKey: string,
   expandDataIndex: string,
   aggregateKeys?: AggregateKeysConfig,
-  sort?: TreeSort
+  sort?: TreeSort,
+  childrenColumnName = 'children'
 ): DataTreeType[] {
-  const grouped = buildGroupedTree(dataSource, keys, rowKey, expandDataIndex);
+  const grouped = buildGroupedTree(dataSource, keys, rowKey, expandDataIndex, childrenColumnName);
   if (!aggregateKeys) return grouped;
-  return aggregateTree(grouped, aggregateKeys, sort);
+  return aggregateTree(grouped, aggregateKeys, sort, childrenColumnName);
 }
 
 /**
@@ -236,9 +241,10 @@ export class TreeClass {
     dataSource: Array<Record<string, any>>,
     keys: string[],
     rowKey: string,
-    expandDataIndex = 'expand'
+    expandDataIndex = 'expand',
+    childrenColumnName = 'children'
   ): void => {
-    this.treeData = buildGroupedTree(dataSource, keys, rowKey || 'id', expandDataIndex || 'expand');
+    this.treeData = buildGroupedTree(dataSource, keys, rowKey || 'id', expandDataIndex || 'expand', childrenColumnName || 'children');
   };
 
   /** Correctly-spelled alias for `creatTreeData`. */
@@ -246,9 +252,10 @@ export class TreeClass {
     dataSource: Array<Record<string, any>>,
     keys: string[],
     rowKey: string,
-    expandDataIndex = 'expand'
+    expandDataIndex = 'expand',
+    childrenColumnName = 'children'
   ): void => {
-    this.creatTreeData(dataSource, keys, rowKey, expandDataIndex);
+    this.creatTreeData(dataSource, keys, rowKey, expandDataIndex, childrenColumnName);
   };
 
   /**
@@ -259,17 +266,18 @@ export class TreeClass {
     tree: DataTreeType[],
     aggregateKeys: AggregateKeysConfig,
     treeItem?: DataTreeType,
-    sort?: TreeSort
+    sort?: TreeSort,
+    childrenColumnName = 'children'
   ): DataTreeType | DataTreeType[] => {
     if (!Array.isArray(tree) || tree.length === 0) return treeItem ? { ...treeItem } : [];
-    const aggregated = aggregateTree(tree, aggregateKeys, sort);
+    const aggregated = aggregateTree(tree, aggregateKeys, sort, childrenColumnName);
     if (!treeItem) return aggregated;
 
     const children = aggregated;
-    const next: DataTreeType = { ...treeItem, children };
+    const next: DataTreeType = { ...treeItem, [childrenColumnName]: children };
     let count = 0;
     children.forEach(child => {
-        count += safeNumber(child.length || getChildren(child).length);
+        count += safeNumber(child.length || getChildren(child, childrenColumnName).length);
     });
     next.length = count;
 
@@ -304,8 +312,8 @@ export class TreeClass {
    * Aggregate the current tree and return a new tree array.
    * 聚合当前树并返回新的树数组。
    */
-  public addTree = (aggregateKeys: AggregateKeysConfig, sort?: TreeSort): DataTreeType[] => {
-    this.treeData = aggregateTree(this.treeData, aggregateKeys, sort);
+  public addTree = (aggregateKeys: AggregateKeysConfig, sort?: TreeSort, childrenColumnName = 'children'): DataTreeType[] => {
+    this.treeData = aggregateTree(this.treeData, aggregateKeys, sort, childrenColumnName);
     return this.treeData;
   };
 }

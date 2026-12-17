@@ -2,7 +2,7 @@ import React, { useState, useMemo } from 'react';
 import type { AggloTreeTableProps, AggregateKeysType } from './index';
 import type { VirtualTableColumn } from '../VirtualTable/types';
 
-interface GroupManagerProps {
+export interface GroupManagerProps {
   groupKeys: string[];
   aggregateKeys: AggregateKeysType | undefined;
   onGroupKeysChange: (keys: string[]) => void;
@@ -110,8 +110,8 @@ const GroupManager: React.FC<GroupManagerProps> = ({
     e.target.value = ''; // 重置选择
   };
 
-  const handleRemoveAddKey = (key: string) => {
-    if (useHighPrecision) {
+  const handleRemoveAddKey = (key: string, highPrecision: boolean) => {
+    if (highPrecision) {
       const currentAddBNKeys = aggregateKeys?.addBNkeys || [];
       onAggregateKeysChange({
         ...aggregateKeys,
@@ -160,10 +160,8 @@ const GroupManager: React.FC<GroupManagerProps> = ({
     !aggregateKeys?.addBNkeys?.includes(field)     // 添加高精度求和的列也不能出现在相等列里
   );
 
-  // 根据 useHighPrecision 决定显示哪个数组
-  const displayAddKeys = useHighPrecision 
-    ? (aggregateKeys?.addBNkeys || []) 
-    : (aggregateKeys?.addkeys || []);
+  const addKeys = aggregateKeys?.addkeys || [];
+  const addBNKeys = aggregateKeys?.addBNkeys || [];
 
   return (
     <div style={{
@@ -220,16 +218,16 @@ const GroupManager: React.FC<GroupManagerProps> = ({
         </select>
       </div>
 
-      {/* Add Keys (根据 useHighPrecision 决定显示普通求和还是高精度求和) */}
+      {/* Add Keys：始终展示已配置的普通求和与高精度求和，useHighPrecision 只决定新增字段进入哪个数组 */}
       <div style={{ display: 'flex', flexWrap: 'wrap', gap: '4px', alignItems: 'center' }}>
-        {displayAddKeys.map((key) => (
+        {addKeys.map((key) => (
           <div 
             key={key}
             style={{
               display: 'flex',
               alignItems: 'center',
               padding: '2px 8px',
-              backgroundColor: useHighPrecision ? '#722ed1' : '#52c41a',
+              backgroundColor: '#52c41a',
               color: 'white',
               borderRadius: '12px',
               fontSize: '12px'
@@ -237,7 +235,35 @@ const GroupManager: React.FC<GroupManagerProps> = ({
           >
             <span>{key}</span>
             <span 
-              onClick={() => handleRemoveAddKey(key)}
+              onClick={() => handleRemoveAddKey(key, false)}
+              title="移除普通求和字段"
+              style={{ 
+                marginLeft: '6px', 
+                cursor: 'pointer',
+                fontWeight: 'bold'
+              }}
+            >
+              ×
+            </span>
+          </div>
+        ))}
+        {addBNKeys.map((key) => (
+          <div 
+            key={`bn-${key}`}
+            title="高精度求和字段（BigNumber）"
+            style={{
+              display: 'flex',
+              alignItems: 'center',
+              padding: '2px 8px',
+              backgroundColor: '#722ed1',
+              color: 'white',
+              borderRadius: '12px',
+              fontSize: '12px'
+            }}
+          >
+            <span>{key}</span>
+            <span 
+              onClick={() => handleRemoveAddKey(key, true)}
               style={{ 
                 marginLeft: '6px', 
                 cursor: 'pointer',

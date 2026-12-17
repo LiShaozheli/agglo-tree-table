@@ -1,9 +1,29 @@
-import React, { FC, memo, useMemo, useState } from 'react';
+import React, { FC, memo, useMemo } from 'react';
 import { predefinedThemes, type TableTheme } from './themes';
 import type { VirtualTableColumn } from './types';
 import { isGroupColumn, isDataColumn } from './types';
 import StickyContainer from '../StickyContainer';
 import './index.css';
+
+const parseWidthValue = (width?: number | string): number | undefined => {
+  if (typeof width === 'number') return Number.isFinite(width) ? width : undefined;
+  if (typeof width === 'string') {
+    const match = width.trim().match(/^(-?\d+(?:\.\d+)?)(?:px)?$/i);
+    if (match) {
+      const parsed = parseFloat(match[1]);
+      return Number.isFinite(parsed) ? parsed : undefined;
+    }
+  }
+  return undefined;
+};
+
+const getMaxColumnDepth = (columns: VirtualTableColumn[]): number =>
+  columns.reduce((max, column) => {
+    if (isGroupColumn(column) && column.children.length > 0) {
+      return Math.max(max, 1 + getMaxColumnDepth(column.children));
+    }
+    return max;
+  }, 0);
 
 /**
  * Props for the TableHeader component
@@ -55,7 +75,7 @@ const TableHeader: FC<TableHeaderProps> = props => {
     style,
   } = props;
 
-  const [headerLayer, setHeaderLayer] = useState(0);
+  const headerLayer = useMemo(() => getMaxColumnDepth(columns), [columns]);
 
   // 预处理列宽信息，提高查找性能
   const columnWidthMap = useMemo(() => {
@@ -63,8 +83,9 @@ const TableHeader: FC<TableHeaderProps> = props => {
 
     const processColumns = (cols: VirtualTableColumn[]) => {
       cols.forEach(column => {
-        if (isDataColumn(column) && column.dataIndex && column.width) {
-          map[column.dataIndex] = typeof column.width === 'string' ? parseInt(column.width, 10) : column.width;
+        if (isDataColumn(column) && column.dataIndex && column.width !== undefined) {
+          const numericWidth = parseWidthValue(column.width);
+          if (numericWidth !== undefined) map[column.dataIndex] = numericWidth;
         }
         if (isGroupColumn(column) && column.children && column.children.length > 0) {
           processColumns(column.children);
@@ -110,8 +131,6 @@ const TableHeader: FC<TableHeaderProps> = props => {
   };
 
   const renderHeader = (oldColumns: VirtualTableColumn[], layer = 0, number?: number) => {
-    if (layer > headerLayer) setHeaderLayer(layer);
-
     // 列宽调整处理函数 - 只更新当前表格中的列
     const handleResizeStart = (dataIndex: string, e: React.MouseEvent) => {
       e.preventDefault();
@@ -178,7 +197,7 @@ const TableHeader: FC<TableHeaderProps> = props => {
               const childrenWidth = col.children.reduce((sum, child) => sum + calculateChildrenWidth(child), 0);
               return childrenWidth;
             } else if (isDataColumn(col)) {
-              return (typeof col.width === 'string' ? parseInt(col.width, 10) : col.width || 0) + borderWidth;
+              return (parseWidthValue(col.width) ?? 0) + borderWidth;
             }
             return borderWidth;
           };

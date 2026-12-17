@@ -25,7 +25,7 @@ features:
     description: 每层 Map 索引实现 O(n × 层级) 分组，支持展开/收起、全部展开与稳定分组 key
   - title: 虚拟滚动
     emoji: 🚀
-    description: 基于 rc-virtual-list 只渲染可见区域附近的行，适配万级以上数据
+    description: 传入 height 后由 rc-virtual-list 只渲染可见窗口；未传 height 时渲染全部行
   - title: 列与分组管理
     emoji: 🎛️
     description: 列显示/隐藏、拖拽排序、分组与聚合配置；切换可见性保留 render 与 ReactNode 标题

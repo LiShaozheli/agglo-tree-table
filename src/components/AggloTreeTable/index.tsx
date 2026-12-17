@@ -139,6 +139,7 @@ const AggloTreeTable = React.forwardRef<AggloTreeTableHandles, AggloTreeTablePro
   const expandable = props.expandable;
 
   const expandDataIndex = expandable?.expandDataIndex ?? 'expand';
+  const childrenColumnName = expandable?.childrenColumnName ?? 'children';
   const keyField = rowKey || 'id';
 
   const [processedColumns, setProcessedColumns] = useState<VirtualTableColumn[]>(columns || []);
@@ -195,9 +196,10 @@ const AggloTreeTable = React.forwardRef<AggloTreeTableHandles, AggloTreeTablePro
       keyField,
       expandDataIndex,
       currentAggregateKeys,
-      sort
+      sort,
+      childrenColumnName
     );
-  }, [dataSource, currentGroupKeys, keyField, expandDataIndex, currentAggregateKeys, sort]);
+  }, [dataSource, currentGroupKeys, keyField, expandDataIndex, currentAggregateKeys, sort, childrenColumnName]);
 
   // 使用useImperativeHandle暴露方法给父组件调用
   React.useImperativeHandle(ref, () => ({
@@ -250,7 +252,7 @@ const AggloTreeTable = React.forwardRef<AggloTreeTableHandles, AggloTreeTablePro
             theme={tableTheme}
             expandable={{
               expandRowByClick: currentGroupKeys?.length > 0,
-              childrenColumnName: 'children',
+              childrenColumnName,
               expandDataIndex,
               ...expandable,
             }}

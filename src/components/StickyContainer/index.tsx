@@ -8,9 +8,6 @@ export interface StickyContainerProps {
   /** 
    * 容器引用 - 用于同步水平滚动和获取容器位置信息
    * 该引用应该指向需要监听滚动事件的容器DOM元素
-   * 组件将通过此引用来:
-   * 1. 监听容器的滚动事件以同步水平位置
-   * 2. 获取容器的位置和尺寸信息用于固定定位计算
    */
   containerRef: React.RefObject<HTMLDivElement>;
   /** 
@@ -40,10 +37,10 @@ export interface StickyContainerProps {
 
 /**
  * 通用粘滞容器组件
- * 
- * 该组件可以将任意内容在滚动时固定在页面顶部，常用于表头、导航栏等需要始终可见的场景。
- * 组件会自动检测页面上已存在的固定元素，并将自身定位在这些固定元素的下方。
- * 同时支持水平滚动同步，确保粘滞状态下的内容与容器内容保持水平对齐。
+ *
+ * 把子内容在滚动时固定在视口顶部：内容滚到固定元素下方时切换为 fixed，
+ * 同时同步容器的水平滚动偏移。固定元素高度只在 sticky/容器变化时计算，
+ * 避免每次粘滞状态切换都全量扫描 DOM。
  */
 const StickyContainer: FC<StickyContainerProps> = (props) => {
   const {
@@ -63,78 +60,75 @@ const StickyContainer: FC<StickyContainerProps> = (props) => {
   const positionRef = useRef<HTMLDivElement>(null);
   const contentRef = useRef<HTMLDivElement>(null);
 
-  // 设置内容高度
   const updateContentHeight = () => {
-    const contentSize = contentRef?.current?.getBoundingClientRect();
+    const contentSize = contentRef.current?.getBoundingClientRect();
     setContentHeight(contentSize?.height || 0);
   };
 
-  // 设置是否为粘滞状态
-  const handleScroll = () => {
-    // 如果未启用粘滞功能，则直接返回
+  const updateContainerBounds = () => {
+    const containerElement = containerRef?.current;
+    if (!containerElement) return;
+    const rect = containerElement.getBoundingClientRect();
+    setContainerBounds(previous =>
+      previous.left === rect.left && previous.width === rect.width
+        ? previous
+        : { left: rect.left, width: rect.width }
+    );
+  };
+
+  // 只在 sticky 开关或容器引用变化时扫描固定元素；不随 isSticky 切换重复扫描
+  useEffect(() => {
     if (!sticky) {
-      if (isSticky) {
-        setIsSticky(false);
-      }
+      setFixedElementsHeight(0);
       return;
     }
-    
-    const positionElement = positionRef?.current?.getBoundingClientRect();
-    const containerElement = containerRef?.current?.getBoundingClientRect();
+    setFixedElementsHeight(calculateFixedElementsHeight(containerRef));
+  }, [sticky, containerRef]);
 
-    // 当内容滚动到固定元素下方且容器底部仍在视口内时，激活粘滞状态
-    if (positionElement?.top !== undefined && positionElement?.top <= fixedElementsHeight &&
-      containerElement?.bottom !== undefined && containerElement?.bottom > fixedElementsHeight && !isSticky) {
-      setIsSticky(true);
-      // 粘滞状态激活时更新contentHeight
-      updateContentHeight();
-    }
-    // 当内容回到原始位置以上或容器完全滚出视口时，取消粘滞状态
-    else if (((positionElement?.top !== undefined && positionElement?.top >= fixedElementsHeight) ||
-      (containerElement?.bottom !== undefined && containerElement?.bottom <= fixedElementsHeight)) && isSticky) {
-      setIsSticky(false);
-    }
-  };
-
+  // 监听 window 与容器自身的垂直滚动；依赖更新后的 fixedElementsHeight，避免旧闭包
   useEffect(() => {
-    // 当sticky属性变化且为true时，重新计算固定元素高度
-    if (sticky) {
-      setFixedElementsHeight(calculateFixedElementsHeight(containerRef));
-    }
-
-    if (isSticky) {
-      containerRef?.current?.addEventListener('scroll', handleContainerScroll);
-    } else {
-      containerRef?.current?.removeEventListener('scroll', handleContainerScroll);
-    }
-    window.addEventListener('scroll', handleScroll);
-
-    return () => {
-      containerRef?.current?.removeEventListener('scroll', handleContainerScroll);
-      window.removeEventListener('scroll', handleScroll);
+    const container = containerRef?.current;
+    const evaluateSticky = () => {
+      if (!sticky) {
+        setIsSticky(false);
+        return;
+      }
+      const positionElement = positionRef.current?.getBoundingClientRect();
+      const containerElement = container?.getBoundingClientRect();
+      if (!positionElement || !containerElement) return;
+      const nextSticky =
+        positionElement.top <= fixedElementsHeight && containerElement.bottom > fixedElementsHeight;
+      setIsSticky(previous => (previous === nextSticky ? previous : nextSticky));
     };
-  }, [positionRef, isSticky, containerRef, sticky]);
 
-  // 设置内容粘滞状态的左右滚动
-  const handleContainerScroll = () => {
-    const positionElement = positionRef?.current?.getBoundingClientRect();
-    setHorizontalOffset(positionElement?.left || 0);
-  };
-
-  // 设置容器宽度及左右滚动起始位置
-  const updateContainerBounds = () => {
-    const containerSize = containerRef?.current?.getBoundingClientRect();
-    if (containerSize) {
-      setContainerBounds(containerSize);
-    }
-  };
-
-  useEffect(() => {
-    updateContainerBounds();
-    handleContainerScroll();
-    window.addEventListener('resize', updateContainerBounds);
-
+    window.addEventListener('scroll', evaluateSticky, { passive: true });
+    container?.addEventListener('scroll', evaluateSticky, { passive: true });
+    evaluateSticky();
     return () => {
+      window.removeEventListener('scroll', evaluateSticky);
+      container?.removeEventListener('scroll', evaluateSticky);
+    };
+  }, [sticky, fixedElementsHeight, containerRef]);
+
+  // 粘滞状态变化时更新占位高度，并同步容器尺寸/水平滚动
+  useEffect(() => {
+    if (!isSticky) {
+      setHorizontalOffset(0);
+      return;
+    }
+    updateContentHeight();
+    updateContainerBounds();
+
+    const container = containerRef?.current;
+    const syncHorizontalOffset = () => {
+      const positionElement = positionRef.current?.getBoundingClientRect();
+      if (positionElement) setHorizontalOffset(positionElement.left);
+    };
+    syncHorizontalOffset();
+    container?.addEventListener('scroll', syncHorizontalOffset, { passive: true });
+    window.addEventListener('resize', updateContainerBounds);
+    return () => {
+      container?.removeEventListener('scroll', syncHorizontalOffset);
       window.removeEventListener('resize', updateContainerBounds);
     };
   }, [isSticky, containerRef]);
@@ -143,11 +137,7 @@ const StickyContainer: FC<StickyContainerProps> = (props) => {
     <>
       <div
         ref={positionRef}
-        style={
-          isSticky
-            ? { height: contentHeight, }
-            : {}
-        }
+        style={isSticky ? { height: contentHeight } : {}}
       />
       <div
         style={
@@ -170,7 +160,7 @@ const StickyContainer: FC<StickyContainerProps> = (props) => {
             isSticky
               ? {
                 position: 'relative',
-                left: horizontalOffset - (containerBounds.left || 0),  // 使用容器滚动位置来调整内容位置
+                left: horizontalOffset - (containerBounds.left || 0),
                 minWidth: 'max-content',
               }
               : {}

@@ -14,6 +14,10 @@ export { predefinedThemes };
 // Export StickyContainer component
 // 导出 StickyContainer 组件
 export { default as StickyContainer } from './components/StickyContainer';
+export { default as ColumnManager } from './components/AggloTreeTable/columnManager';
+export type { ColumnManagerProps } from './components/AggloTreeTable/columnManager';
+export { default as GroupManager } from './components/AggloTreeTable/groupManager';
+export type { GroupManagerProps } from './components/AggloTreeTable/groupManager';
 
 // Export tree utilities (pure functions + backwards-compatible class)
 // 导出树工具（纯函数 + 向后兼容的类）
@@ -29,4 +33,5 @@ export { calculateFixedElementsHeight } from './utils/domUtils';
 export type { AggloTreeTableProps, AggloTreeTableHandles, AggregateKeysType } from './components/AggloTreeTable';
 export type { VirtualTableProps, VirtualTableHandles, ExpandableProps } from './components/VirtualTable';
 export type { VirtualTableColumn } from './components/VirtualTable/types';
+export type { TableTheme } from './components/VirtualTable/themes';
 export type { StickyContainerProps } from './components/StickyContainer';

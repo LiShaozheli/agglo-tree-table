@@ -188,6 +188,8 @@ GroupManager 允许用户配置以下内容：
    - 普通求和字段 (addkeys) - 输入转为 number 后求和，分组结果返回 number
    - 高精度求和字段 (addBNkeys) - 全程使用 BigNumber 累加并返回精确十进制字符串
    - 相等字段 (equalKeys) - 仅当所有子项值严格相等时才显示，否则显示空字符串
+   
+   已有 `addkeys` 与 `addBNkeys` 字段会同时以不同颜色标签展示并可分别移除；`useHighPrecision` 只决定新增字段进入哪个数组。
 
 ## 使用说明
 

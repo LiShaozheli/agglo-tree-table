@@ -14,7 +14,7 @@
 ## 适合什么场景
 
 - 持仓 / 估值 / 风险报表需要多级分组，并支持节点展开、收起、全部展开
-- 数据量到万级，仍希望滚动、展开保持跟手
+- 数据量到万级，且能给出表格容器 `height` 以启用虚拟滚动
 - 金额、比例等字段需要精确求和，不能接受浮点误差
 - 不同业务系统希望统一表格交互，同时允许动态列、拖拽调整列顺序和主题定制
 
@@ -61,7 +61,7 @@ processedDataSource（分组行 + 聚合汇总行）
 
 ## 设计要点
 
-- **虚拟化**：只渲染可视区域附近的行，展开/收起不会把整棵树的 DOM 全量挂出来
+- **虚拟化**：传入 `height` 时为 `rc-virtual-list` 提供视口高度和 `itemHeight`，只渲染可视窗口附近的行；未传 `height` 时渲染全部行（适合小数据）
 - **精确聚合**：`addBNkeys` 全程用 BigNumber.js 累加并返回精确的十进制字符串；`addkeys` 统一转成数值后求和并返回 number；只有所有子项一致才展示的字段走 `equalKeys`
 - **可组合的表头与行**：粘性表头、展开列、嵌套表头与自适应容器宽度
 - **可定制但不过度配置**：内置多种主题，也支持通过 `TableTheme` 配置覆盖主色、表头 / 行 / 边框颜色等
@@ -69,7 +69,7 @@ processedDataSource（分组行 + 聚合汇总行）
 
 ## 特性
 
-- 🚀 虚拟化渲染：支持万级数据渲染
+- 🚀 虚拟化渲染：设置 `height` 后仅渲染可见窗口，适配万级数据
 - 🌲 树形结构：支持多级数据分组
 - 💰 数据聚合：支持 BigNumber 精确计算
 - ➕ 可展开行：支持树节点展开/折叠
@@ -77,6 +77,8 @@ processedDataSource（分组行 + 聚合汇总行）
 - 🎨 高度可定制：支持多种配置选项
 
 ## 安装
+
+需要 React 17+（`peerDependencies`: React `^17 || ^18 || ^19`）与 Node.js 18+。
 
 ```
 npm install agglo-tree-table --save
@@ -244,8 +246,16 @@ export default DemoComponent;
 | AggregateKeys | 数据聚合配置 | `AggregateKeysType` | - |
 | sort | 树节点排序函数；不传则保持输入顺序 | `(a: any, b: any) => number` | `-` |
 | columns | 表格列配置 | `VirtualTableColumn[]` | - |
-| dataSource | 表格数据源 | `Array<Record<string, any>>` | - |
-| rowKey | 唯一行键 | `string` | - |
+| dataSource | 表格数据源 | `Array<Record<string, any>>` | `[]` |
+| rowKey | 唯一行键；支持字符串或数字，内部统一按字符串比较展开状态 | `string` | `id`（未传时兜底） |
+| showColumnManagement | 是否显示列管理器 | `boolean` | `false` |
+| columnManagerPosition | 列管理器位置 | `'left' \| 'right'` | `'right'` |
+| showGroupManagement | 是否显示分组管理器 | `boolean` | `false` |
+| groupManagerPosition | 分组管理器位置 | `'top' \| 'bottom'` | `'top'` |
+| useHighPrecision | 分组管理器新增聚合字段时默认进入 `addBNkeys` | `boolean` | `false` |
+| resizable | 是否允许拖拽调整列宽 | `boolean` | `true` |
+| theme | 内置主题名或自定义 `TableTheme` | `'default' \| 'antd' \| 'agGrid' \| 'light' \| 'dark' \| TableTheme` | `'light'` |
+| width / height | 容器宽高；传入 `height` 时启用虚拟滚动（`rc-virtual-list` 只渲染可见窗口） | `number \| string` | `'100%'` / `-` |
 | loading | 加载状态 | `boolean` | `false` |
 | expandable | 可展开配置 | `ExpandableProps` | - |
 
@@ -264,7 +274,7 @@ export default DemoComponent;
 | defaultExpandedRowKeys | 默认展开的行键 | `string[]` | - |
 | childrenColumnName | 数据中子项列的名称 | `string` | `children` |
 | expandDataIndex | 展开列的数据索引 | `string` | `expand` |
-| expandRowByClick | 是否通过点击任意位置展开行；存在 `groupKeys` 时默认开启 | `boolean` | `false`（有分组时 `true`） |
+| expandRowByClick | 是否点击整行（按钮/链接/输入框等交互元素除外）切换展开；存在 `groupKeys` 时默认开启；为 `false` 时仍显示展开列，点击展开图标切换 | `boolean` | `false`（有分组时 `true`） |
 | indentSize | 每级的缩进大小 | `number` | `15` |
 | expandColumnWidth | 展开列的宽度 | `number` | `150` |
 | expandColumnTitle | 展开列的标题 | `ReactNode` | - |
@@ -327,7 +337,7 @@ pnpm docs:build
 pnpm docs:dev
 ```
 
-测试覆盖聚合精度（BigNumber 边界、数字字符串、空值相等判断）、多级分组、稳定分组 key、不可变更新，以及表格的列配置同步、数值展开 key 归一化、展开状态变化后列宽保持。提交前请至少执行 `pnpm typecheck`、`pnpm test` 和 `pnpm build`。
+测试覆盖聚合精度（BigNumber 边界、数字字符串、空值相等判断）、多级分组、稳定分组 key、不可变更新、自定义子项字段，以及 VirtualTable 的虚拟列表高度接线、默认展开列、行点击展开、数据更新后的全部展开、字符串列宽、父级列隐藏、列配置同步、数值展开 key 归一化和展开状态变化后列宽保持（共 31 个测试）。提交前请至少执行 `pnpm typecheck`、`pnpm test` 和 `pnpm build`。
 
 变更记录见 [CHANGELOG.md](CHANGELOG.md)。
 

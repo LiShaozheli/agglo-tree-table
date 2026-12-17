@@ -110,6 +110,17 @@ describe('aggregateTree', () => {
     expect(tech?.children?.find(node => node.expand === '后端组')?.salary).toBe('19000');
   });
 
+  it('supports a custom children field for grouped nodes and aggregation', () => {
+    const result = buildAggregatedTree(rows, ['department', 'group'], 'id', 'expand', {
+      addBNkeys: ['salary'],
+    }, undefined, 'sub');
+    expect(result).toHaveLength(2);
+    expect(result[0].children).toBeUndefined();
+    expect(result[0].sub).toHaveLength(2);
+    expect(result[0].salary).toBe('52000.5');
+    expect(result[0].sub[0].sub[0].name).toBe('张三');
+  });
+
   it('equalKeys shows a value only when every child has the same value, including null/undefined', () => {
     const equalResult = buildAggregatedTree(rows, ['department', 'group'], 'id', 'expand', {
       equalKeys: ['performance'],

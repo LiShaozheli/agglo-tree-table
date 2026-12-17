@@ -1,4 +1,4 @@
-import React, { useState, useRef, useImperativeHandle, useMemo, forwardRef, memo } from 'react';
+import React, { useState, useEffect, useRef, useImperativeHandle, useMemo, forwardRef, memo } from 'react';
 import ResizeObserver from 'rc-resize-observer';
 import { CaretRightOutlined, PlusSquareOutlined, MinusSquareOutlined } from '@ant-design/icons';
 import type { TableTheme } from './themes';
@@ -104,6 +104,34 @@ export interface VirtualTableHandles {
   collapseAll: () => void;
 }
 
+const parseWidthValue = (width?: number | string): number | undefined => {
+  if (typeof width === 'number') return Number.isFinite(width) ? width : undefined;
+  if (typeof width === 'string') {
+    const match = width.trim().match(/^(-?\d+(?:\.\d+)?)(?:px)?$/i);
+    if (match) {
+      const parsed = parseFloat(match[1]);
+      return Number.isFinite(parsed) ? parsed : undefined;
+    }
+  }
+  return undefined;
+};
+
+const getMaxColumnDepth = (columns: VirtualTableColumn[]): number =>
+  columns.reduce((max, column) => {
+    if ('children' in column && Array.isArray(column.children) && column.children.length > 0) {
+      return Math.max(max, 1 + getMaxColumnDepth(column.children));
+    }
+    return max;
+  }, 0);
+
+const countLeafColumns = (columns: VirtualTableColumn[]): number =>
+  columns.reduce((count, column) => {
+    if ('children' in column && Array.isArray(column.children) && column.children.length > 0) {
+      return count + countLeafColumns(column.children);
+    }
+    return count + 1;
+  }, 0);
+
 /**
  * A virtualized table component for efficiently rendering large datasets.
  * 一个用于高效渲染大型数据集的虚拟化表格组件。
@@ -152,8 +180,20 @@ const VirtualTable = forwardRef<VirtualTableHandles, VirtualTableProps>((props, 
   const [expandedRowKeys, setExpandedRowKeys] = useState<string[]>(() => (defaultExpandedRowKeys || []).map(String));
   const [columnWidths, setColumnWidths] = useState<Record<string, number>>({});
   const [tableWidth, setTableWidth] = useState(0);
+  const [measuredHeight, setMeasuredHeight] = useState(0);
 
   const tableRef = useRef<HTMLDivElement>(null);
+  const isBoundedHeight = height !== undefined && height !== null && height !== '' && height !== 'auto';
+  const fallbackHeight =
+    typeof height === 'number'
+      ? height
+      : typeof height === 'string' && /^\s*[\d.]+px\s*$/i.test(height)
+        ? parseFloat(height)
+        : 0;
+
+  useEffect(() => {
+    setMeasuredHeight(0);
+  }, [height]);
 
   // 处理列宽变化：只记录覆盖值，列定义和展开状态变化时不丢失用户拖拽结果
   const handleColumnWidthChange = (dataIndex: string, newWidth: number) => {
@@ -197,6 +237,12 @@ const VirtualTable = forwardRef<VirtualTableHandles, VirtualTableProps>((props, 
     [expandedRowKeys, allRowKeys]
   );
   const hasExpandedRows = activeExpandedRowKeys.length > 0;
+  const showExpandColumn =
+    allRowKeys.length > 0 ||
+    expandRowByClick ||
+    showExpandAll ||
+    expandColumnTitle !== undefined ||
+    expandIcon !== undefined;
 
   // 全部展开
   const expandAll = () => {
@@ -252,12 +298,13 @@ const VirtualTable = forwardRef<VirtualTableHandles, VirtualTableProps>((props, 
     },
     style: { cursor: 'pointer' },
     align: 'left',
-    visible: expandRowByClick,
+    visible: showExpandColumn,
     onCellClick: (record: Record<string, any>, index: number, expanded: string[]) => isOrNotExpend(String(record[rowKey]), expanded),
     render: (value: any, record: Record<string, any>, index: number, expanded: string[], Layer: number) => {
       const isExpend = expanded.includes(String(record[rowKey]));
       const getChiild = (data: Record<string, any>) => {
-        if (!data.children) return null;
+        const children = data[childrenColumnName];
+        if (!Array.isArray(children) || children.length === 0) return null;
         if (expandIcon) return expandIcon(isExpend, data[expandDataIndex], data);
 
         return (
@@ -272,19 +319,36 @@ const VirtualTable = forwardRef<VirtualTableHandles, VirtualTableProps>((props, 
                 marginLeft: `${Layer * indentSize}px`,
               }}
             />
-            {`${data[expandDataIndex]}(${data.length || data.children?.length || 0})`}
+            {`${data[expandDataIndex] ?? ''}(${data.length || children.length || 0})`}
           </>
         );
       };
       return getChiild(record);
     },
-  }), [expandColumnWidth, hasExpandedRows, showExpandAll, expandColumnTitle, expandDataIndex, tableTheme.primaryColor, indentSize, expandIcon, rowKey, expandRowByClick]);
+  }), [
+    expandColumnWidth,
+    hasExpandedRows,
+    showExpandAll,
+    expandColumnTitle,
+    expandDataIndex,
+    tableTheme.primaryColor,
+    indentSize,
+    expandIcon,
+    rowKey,
+    childrenColumnName,
+    showExpandColumn,
+    allRowKeys,
+    onExpandAll,
+    onCollapseAll,
+  ]);
 
   // 修改 getColumns 函数，支持列的 visible 属性
   const getColumns = (cols: VirtualTableColumn[]): VirtualTableColumn[] => {
     const filterVisibleColumns = (columns: VirtualTableColumn[]): VirtualTableColumn[] => {
       return columns
         .map(column => {
+          if ('visible' in column && column.visible === false) return null;
+
           // 检查是否有children属性
           const hasChildren = 'children' in column && column.children && column.children.length > 0;
 
@@ -311,9 +375,7 @@ const VirtualTable = forwardRef<VirtualTableHandles, VirtualTableProps>((props, 
             }
           }
 
-          // 对于没有子列的列，检查visible属性
-          const isVisible = !('visible' in column) || column.visible !== false;
-          return isVisible ? column : null;
+          return column;
         })
         .filter((column): column is VirtualTableColumn => column !== null); // 过滤掉null值并确保类型安全
     };
@@ -329,10 +391,12 @@ const VirtualTable = forwardRef<VirtualTableHandles, VirtualTableProps>((props, 
   const processColumnsWithWidth = (columns: VirtualTableColumn[]): VirtualTableColumn[] => {
     // 计算所有已设置宽度的列的总宽度
     let totalWidth = 0;
-    // 存储未设置宽度的列
-    const colsNoWidth: Record<string, VirtualTableColumn> = {};
+    // 未设置宽度的叶子列数量（按列实例计数，避免重复 dataIndex 少算）
+    let flexibleCount = 0;
+    // 含百分比/auto 等无法换算为像素的宽度时，不做整体等比缩放
+    let hasUnscalableWidth = false;
     // 边框宽度估算（假设每个列之间有1px边框）
-    const borderWidth = columns.length - 1;
+    const borderWidth = Math.max(0, countLeafColumns(columns) - 1);
 
     // 遍历所有列，计算总宽度和找出未设置宽度的列
     const calculateWidth = (cols: VirtualTableColumn[]): VirtualTableColumn[] => {
@@ -352,12 +416,14 @@ const VirtualTable = forwardRef<VirtualTableHandles, VirtualTableProps>((props, 
           const hasWidth = 'width' in column && column.width !== undefined;
 
           if (hasWidth) {
-            totalWidth += (typeof column.width === 'number' ? column.width : 0);
-          } else {
-            // 确保dataIndex存在
-            if ('dataIndex' in column && column.dataIndex) {
-              colsNoWidth[column.dataIndex] = column;
+            const numericWidth = parseWidthValue(column.width);
+            if (numericWidth !== undefined) {
+              totalWidth += numericWidth;
+            } else {
+              hasUnscalableWidth = true;
             }
+          } else {
+            flexibleCount += 1;
           }
           return column;
         }
@@ -369,20 +435,20 @@ const VirtualTable = forwardRef<VirtualTableHandles, VirtualTableProps>((props, 
     let extraWidthPerCol = 0;
 
     // 如果总宽度小于表格宽度且存在未设置宽度的列，则平均分配剩余空间
-    if (tableWidth > 0 && totalWidth < (tableWidth - borderWidth) && Object.keys(colsNoWidth).length > 0) {
-      extraWidthPerCol = Math.floor(((tableWidth - borderWidth) - totalWidth) / Object.keys(colsNoWidth).length);
+    if (tableWidth > 0 && totalWidth < (tableWidth - borderWidth) && flexibleCount > 0) {
+      extraWidthPerCol = Math.floor(((tableWidth - borderWidth) - totalWidth) / flexibleCount);
     }
 
     // 如果所有列都设置了宽度但总宽度小于表格宽度，则需要按比例调整
     let proportion = 1;
-    if (tableWidth > 0 && totalWidth < (tableWidth - borderWidth) && Object.keys(colsNoWidth).length === 0 && totalWidth > 0) {
+    if (tableWidth > 0 && !hasUnscalableWidth && totalWidth < (tableWidth - borderWidth) && flexibleCount === 0 && totalWidth > 0) {
       proportion = (tableWidth - borderWidth) / totalWidth;
     }
 
     // 如果有未设置宽度的列，同时总宽度（包括分配给未设置宽度列的宽度）仍小于表格宽度，
     // 则所有列都需要按比例调整
-    const totalWidthWithExtra = totalWidth + extraWidthPerCol * Object.keys(colsNoWidth).length;
-    if (tableWidth > 0 && Object.keys(colsNoWidth).length > 0 && totalWidthWithExtra < (tableWidth - borderWidth) && totalWidthWithExtra > 0) {
+    const totalWidthWithExtra = totalWidth + extraWidthPerCol * flexibleCount;
+    if (tableWidth > 0 && !hasUnscalableWidth && flexibleCount > 0 && totalWidthWithExtra < (tableWidth - borderWidth) && totalWidthWithExtra > 0) {
       proportion = (tableWidth - borderWidth) / totalWidthWithExtra;
     }
 
@@ -403,6 +469,7 @@ const VirtualTable = forwardRef<VirtualTableHandles, VirtualTableProps>((props, 
           // 检查是否有width属性
           const hasWidth = 'width' in column && column.width !== undefined;
           let finalWidth: number | string | undefined = hasWidth ? column.width : undefined;
+          const numericWidth = parseWidthValue(column.width);
 
           // 如果该列未设置宽度
           if (!hasWidth) {
@@ -415,9 +482,9 @@ const VirtualTable = forwardRef<VirtualTableHandles, VirtualTableProps>((props, 
             }
           }
           // 如果该列已设置宽度且需要按比例调整
-          else if (hasWidth && proportion !== 1) {
-            // 按比例调整已设置宽度的列
-            finalWidth = Math.floor((typeof column.width === 'number' ? column.width : 0) * proportion);
+          else if (hasWidth && proportion !== 1 && numericWidth !== undefined) {
+            // 仅对可换算为数值的宽度（number / px 字符串）按比例调整
+            finalWidth = Math.floor(numericWidth * proportion);
           }
 
           // 如果该列未设置宽度且需要按比例调整（在分配了默认宽度或额外宽度后）
@@ -461,10 +528,17 @@ const VirtualTable = forwardRef<VirtualTableHandles, VirtualTableProps>((props, 
     return applyWidthOverrides(sizedColumns, columnWidths);
   }, [columns, expandColum, tableWidth, columnWidths]);
 
+  const headerHeight = (getMaxColumnDepth(visibleColumns) + 1) * headerRowHeight;
+  const availableHeight = isBoundedHeight ? measuredHeight || fallbackHeight : 0;
+  const listHeight = availableHeight > 0 ? Math.max(1, availableHeight - headerHeight) : undefined;
+
   return (
     <ResizeObserver
-      onResize={({ width }) => {
-        setTableWidth(width);
+      onResize={resize => {
+        setTableWidth(resize.width);
+        if (isBoundedHeight && resize.height > 0) {
+          setMeasuredHeight(resize.height);
+        }
       }}
     >
       <div
@@ -482,7 +556,7 @@ const VirtualTable = forwardRef<VirtualTableHandles, VirtualTableProps>((props, 
             theme={tableTheme}
             onColumnWidthChange={handleColumnWidthChange}
             resizable={resizable}
-            sticky={sticky} // 传递sticky属性
+            sticky={isBoundedHeight ? false : sticky} // 固定高度时列表内部滚动，表头位于视口上方保持可见
             style={{
               position: 'sticky',
               top: 0,
@@ -498,6 +572,10 @@ const VirtualTable = forwardRef<VirtualTableHandles, VirtualTableProps>((props, 
               dataSource={dataSource}
               columns={visibleColumns}
               expandedRowKeys={activeExpandedRowKeys}
+              height={listHeight}
+              itemHeight={rowHeight}
+              expandRowByClick={expandRowByClick}
+              onToggleExpand={isOrNotExpend}
               rowHeight={rowHeight}
               childrenColumnName={childrenColumnName}
               onRow={onRow}

@@ -50,7 +50,7 @@ interface SortableTreeItemProps {
 }
 
 // 浅拷贝列树并保留 render / onCellClick / ReactNode 标题等不可 JSON 序列化的字段
-const cloneColumns = (columns: VirtualTableColumn[]): VirtualTableColumn[] =>
+export const cloneColumns = (columns: VirtualTableColumn[]): VirtualTableColumn[] =>
   columns.map(column => {
     if (isGroupColumn(column)) {
       return { ...column, children: cloneColumns(column.children) } as VirtualTableColumn;
@@ -93,45 +93,74 @@ const flattenColumns = (columns: VirtualTableColumn[], depth = 0, parentPath: st
   return result;
 };
 
-// 从扁平化结构重建嵌套结构
-const rebuildNestedColumnsFromFlattened = (flattenedColumns: FlattenedColumn[]): VirtualTableColumn[] => {
-  // 创建一个映射来存储所有列的副本
-  const columnMap: Record<string, FlattenedColumn> = {};
+/**
+ * 将一列（连同其子树）拖拽到另一列的位置。
+ * - 拖到分组列上：追加为该分组最后一个子列；
+ * - 拖到叶子列上：移到该叶子所在父级中，按拖拽方向插入其前/后；
+ * - 禁止把列拖进自己的后代。
+ * 返回新列树；无效拖拽返回 null。
+ */
+export const moveColumn = (
+  columns: VirtualTableColumn[],
+  activePath: string,
+  overPath: string
+): VirtualTableColumn[] | null => {
+  if (!activePath || !overPath || activePath === overPath) return null;
+  if (overPath.startsWith(`${activePath}-`)) return null;
 
-  // 创建所有列的副本
-  flattenedColumns.forEach(col => {
-    columnMap[col.path] = { ...col };
-  });
+  const tree = cloneColumns(columns);
+  const nodes = new Map<string, VirtualTableColumn>();
+  const collect = (cols: VirtualTableColumn[], parentPath = '') => {
+    cols.forEach((col, index) => {
+      const path = parentPath ? `${parentPath}-${index}` : String(index);
+      nodes.set(path, col);
+      if ('children' in col && Array.isArray(col.children)) collect(col.children, path);
+    });
+  };
+  collect(tree);
+  const active = nodes.get(activePath);
+  const over = nodes.get(overPath);
+  if (!active || !over) return null;
 
-  // 清除所有列的children属性，准备重新构建
-  Object.values(columnMap).forEach(col => {
-    delete (col as any).children;
-  });
+  const activeParts = activePath.split('-').map(Number);
+  let activeParent = tree;
+  for (let i = 0; i < activeParts.length - 1; i += 1) {
+    const parent = activeParent[activeParts[i]];
+    if (!parent || !('children' in parent) || !Array.isArray(parent.children)) return null;
+    activeParent = parent.children;
+  }
+  const activeIndex = activeParent.indexOf(active);
+  if (activeIndex === -1) return null;
+  activeParent.splice(activeIndex, 1);
 
-  // 重新构建嵌套结构
-  const rootColumns: VirtualTableColumn[] = [];
-
-  flattenedColumns.forEach(col => {
-    const pathParts = col.path.split('-');
-
-    if (pathParts.length === 1) {
-      // 根级别的列
-      rootColumns.push(columnMap[col.path]);
-    } else {
-      // 子级别的列
-      const parentPath = pathParts.slice(0, -1).join('-');
-      const parentColumn = columnMap[parentPath] as FlattenedColumn & { children: VirtualTableColumn[] };
-
-      if (parentColumn) {
-        if (!parentColumn.children) {
-          parentColumn.children = [];
-        }
-        parentColumn.children.push(columnMap[col.path]);
+  const findLocation = (
+    arr: VirtualTableColumn[],
+    target: VirtualTableColumn
+  ): { parent: VirtualTableColumn[]; index: number } | null => {
+    const index = arr.indexOf(target);
+    if (index !== -1) return { parent: arr, index };
+    for (const col of arr) {
+      if ('children' in col && Array.isArray(col.children)) {
+        const found = findLocation(col.children, target);
+        if (found) return found;
       }
     }
-  });
+    return null;
+  };
 
-  return rootColumns;
+  if ('children' in over && Array.isArray(over.children) && over.children.length > 0) {
+    over.children.push(active);
+    return tree;
+  }
+
+  const location = findLocation(tree, over);
+  if (!location) return null;
+  const order = flattenColumns(columns).map(col => col.path);
+  const activeOrder = order.indexOf(activePath);
+  const overOrder = order.indexOf(overPath);
+  const insertIndex = activeOrder < overOrder ? location.index + 1 : location.index;
+  location.parent.splice(insertIndex, 0, active);
+  return tree;
 };
 
 const ColumnManager: React.FC<ColumnManagerProps> = ({
@@ -142,7 +171,6 @@ const ColumnManager: React.FC<ColumnManagerProps> = ({
   height,
 }) => {
   const [isOpen, setIsOpen] = useState(false);
-  const [activeId, setActiveId] = useState<string | null>(null);
   const [expandedKeys, setExpandedKeys] = useState<Record<string, boolean>>({});
   const columnManagerRef = useRef<HTMLDivElement>(null);
   const toggleButtonRef = useRef<HTMLDivElement>(null);
@@ -190,7 +218,6 @@ const ColumnManager: React.FC<ColumnManagerProps> = ({
   // 处理拖拽开始事件
   const handleDragStart = (event: DragStartEvent) => {
     const { active } = event;
-    setActiveId(active.id as string);
 
     // 收起同级别的所有节点（具有相同深度的节点）
     const collapsedKeys = { ...expandedKeys };
@@ -224,24 +251,10 @@ const ColumnManager: React.FC<ColumnManagerProps> = ({
   // 处理拖拽结束事件
   const handleDragEnd = (event: DragEndEvent) => {
     const { active, over } = event;
-    setActiveId(null);
 
-    // 添加检查确保 over 对象存在
     if (over && active.id !== over.id) {
-      // 重新排列列的顺序
-      const activeIndex = flattenedColumns.findIndex((col: FlattenedColumn) => col.path === active.id);
-      const overIndex = flattenedColumns.findIndex((col: FlattenedColumn) => col.path === over.id);
-
-      if (activeIndex !== -1 && overIndex !== -1) {
-        // 重新排序扁平化的列
-        const newFlattenedColumns = [...flattenedColumns];
-        const [movedItem] = newFlattenedColumns.splice(activeIndex, 1);
-        newFlattenedColumns.splice(overIndex, 0, movedItem);
-
-        // 重建嵌套结构
-        const newColumns = rebuildNestedColumnsFromFlattened(newFlattenedColumns);
-        onColumnChange(newColumns);
-      }
+      const newColumns = moveColumn(columns, String(active.id), String(over.id));
+      if (newColumns) onColumnChange(newColumns);
     }
 
     // 恢复展开状态
@@ -587,11 +600,10 @@ const SortableTreeItem = ({
         checked={column.visible !== false}
         onChange={(e) => {
           e.stopPropagation();
-          if (column.dataIndex) {
-            toggleColumnVisibility(column.dataIndex);
-          } else {
-            // 对于没有 dataIndex 的父级列，切换整个分支的可见性
+          if (column.children && column.children.length > 0) {
             toggleParentColumnVisibility(column.path);
+          } else if (column.dataIndex) {
+            toggleColumnVisibility(column.dataIndex);
           }
         }}
         style={{
@@ -601,11 +613,10 @@ const SortableTreeItem = ({
       <span
         onClick={(e) => {
           e.stopPropagation();
-          if (column.dataIndex) {
-            toggleColumnVisibility(column.dataIndex);
-          } else {
-            // 对于没有 dataIndex 的父级列，切换整个分支的可见性
+          if (column.children && column.children.length > 0) {
             toggleParentColumnVisibility(column.path);
+          } else if (column.dataIndex) {
+            toggleColumnVisibility(column.dataIndex);
           }
         }}
       >

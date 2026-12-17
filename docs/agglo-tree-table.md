@@ -21,7 +21,7 @@ dataSource + groupKeys
         │  aggregateTree（addkeys / addBNkeys / equalKeys / sort）
         ▼
 processedDataSource（分组行 + 聚合行）
-        │  VirtualTable（展开状态 + 列宽覆盖 + 可见列）
+        │  VirtualTable（展开状态 + 列宽覆盖 + 可见列 + height 驱动虚拟窗口）
         ▼
    当前可见行窗口 → DOM
 ```
@@ -30,6 +30,7 @@ processedDataSource（分组行 + 聚合行）
 - `GroupManager` / `ColumnManager` 的交互只更新配置状态；展开、收起、全部展开/收起只更新 `expandedRowKeys`。
 - `VirtualTable` 把展开状态、滚动位置、列宽覆盖和可见列推导成最终渲染的列与可见行；拖拽过的列宽不会因展开/收起或容器 resize 而丢失。
 - 分组与聚合本身由纯函数完成，不修改输入数据，可在非 React 环境或服务端复用。
+- 设置 `height` 时，VirtualTable 把视口高度与 `itemHeight` 传给 `rc-virtual-list`，只挂载可见窗口附近的行；未设置 `height` 时表格自然展开、渲染全部行（适合小数据）。
 
 ## 代码演示
 
@@ -92,6 +93,12 @@ export default () => {
 
 <code src="../examples/nested-header-example.tsx" title="嵌套表头示例" description="使用嵌套表头组织复杂的列结构"></code>
 
+### 虚拟滚动（2000 行）
+
+设置 `height` 后 `VirtualTable` 把视口高度与行高传给 `rc-virtual-list`，只渲染可见窗口附近的行；滚动时行内容动态替换。未设置 `height` 时会渲染全部行。
+
+<code src="../examples/virtual-scroll-example.tsx" title="虚拟滚动示例" description="2000 条明细，height=360，仅挂载可见行附近的行"></code>
+
 ## API
 
 ### AggloTreeTableProps
@@ -110,6 +117,8 @@ export default () => {
 | groupManagerPosition | 分组管理器位置 | `'top' \| 'bottom'` | `'top'` |
 | useHighPrecision | 分组管理器新增聚合字段时默认归入 `addBNkeys` | `boolean` | `false` |
 | width / height | 容器宽高 | `number \| string` | `'100%'` / `-` |
+| resizable | 是否允许拖拽调整列宽 | `boolean` | `true` |
+| theme | 内置主题名或自定义 `TableTheme` | `'default' \| 'antd' \| 'agGrid' \| 'light' \| 'dark' \| TableTheme` | `'light'` |
 | loading | 加载状态 | `boolean` | `false` |
 | expandable | 可展开配置 | `ExpandableProps` | `-` |
 
@@ -132,7 +141,7 @@ export default () => {
 | defaultExpandedRowKeys | 默认展开的行键，内部统一归一化为字符串（支持数字 rowKey） | `string[]` | `-` |
 | childrenColumnName | 数据中子项列的名称 | `string` | `children` |
 | expandDataIndex | 展开列的数据索引 | `string` | `expand` |
-| expandRowByClick | 是否通过点击展开列展开行；存在 `groupKeys` 时默认开启 | `boolean` | `false`（有分组时 `true`） |
+| expandRowByClick | 是否点击整行（按钮/链接/输入框等交互元素除外）切换展开；存在 `groupKeys` 时默认开启；为 `false` 时仍显示展开列，点击展开图标切换 | `boolean` | `false`（有分组时 `true`） |
 | indentSize | 每级缩进像素 | `number` | `15` |
 | expandColumnWidth | 展开列宽度 | `number` | `150` |
 | expandColumnTitle | 展开列标题 | `ReactNode` | `-` |
@@ -168,14 +177,14 @@ const tree = buildAggregatedTree(rows, ['department', 'group'], 'id', 'expand', 
 
 | 导出 | 说明 |
 | --- | --- |
-| `buildGroupedTree(dataSource, groupKeys, rowKey, expandDataIndex)` | 用每层 Map 索引构建多级分组树，复杂度 O(n × 分组层级)，不修改输入行；分组行 key 由完整路径生成 |
-| `aggregateTree(tree, aggregateKeys, sort?)` | 不可变地聚合与排序；返回新树，不修改输入 |
-| `buildAggregatedTree(dataSource, groupKeys, rowKey, expandDataIndex, aggregateKeys?, sort?)` | 分组 + 聚合 + 排序的一次性入口 |
+| `buildGroupedTree(dataSource, groupKeys, rowKey, expandDataIndex, childrenColumnName?)` | 用每层 Map 索引构建多级分组树，复杂度 O(n × 分组层级)，不修改输入行；分组行 key 由完整路径生成；`childrenColumnName` 默认 `children` |
+| `aggregateTree(tree, aggregateKeys, sort?, childrenColumnName?)` | 不可变地聚合与排序；返回新树，不修改输入；支持自定义子项字段 |
+| `buildAggregatedTree(dataSource, groupKeys, rowKey, expandDataIndex, aggregateKeys?, sort?, childrenColumnName?)` | 分组 + 聚合 + 排序的一次性入口 |
 | `TreeClass` | 兼容旧版的类包装；`creatTreeData` 保留并新增拼写正确的 `createTreeData`，`addTree` 返回聚合后的新树 |
 
 ## 质量与测试
 
-- 17 个 Vitest + Testing Library 测试覆盖聚合边界、多级分组、稳定 key、不可变更新、列配置同步、数值展开 key、展开后的列宽保持。
+- 31 个 Vitest + Testing Library 测试（6 个测试文件）覆盖聚合边界、多级分组、稳定 key、自定义子项字段、虚拟列表高度接线、默认展开列、行点击展开、数据更新后的全部展开、字符串列宽、父级列隐藏、列配置同步、数值展开 key、展开后的列宽保持。
 - 运行：`pnpm test`、`pnpm typecheck`、`pnpm build`。
 - 构建产物：`dist/index.es.js`、`dist/index.cjs.js`、`dist/index.d.ts`、`dist/style.css`。
 
@@ -183,6 +192,6 @@ const tree = buildAggregatedTree(rows, ['department', 'group'], 'id', 'expand', 
 
 - 金融持仓、估值、风险报表：按账簿、资产类别、交易对手等多维分组，金额字段使用 `addBNkeys` 保持精度。
 - 中后台运营报表：需要列显示/隐藏、拖拽排序、列宽调整与主题统一。
-- 数据量在万级以上的树形明细表：虚拟滚动只渲染可见窗口。
+- 数据量在万级以上的树形明细表：设置 `height` 后虚拟滚动只渲染可见窗口。
 
 更多使用细节与变更记录见 [GitHub 仓库](https://github.com/LiShaozheli/agglo-tree-table) 与 `CHANGELOG.md`。

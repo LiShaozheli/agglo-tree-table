@@ -54,9 +54,9 @@ export type VirtualTableColumn = {
       /** 单元格点击事件 */
       /** Cell click handler */
       onCellClick?: never;
-      /** 是否可见 */
-      /** Whether the column is visible */
-      visible?: never;
+      /** 是否可见（整组隐藏；隐藏父列时不会渲染其子列） */
+      /** Whether the column group is visible */
+      visible?: boolean;
     }
   )
 

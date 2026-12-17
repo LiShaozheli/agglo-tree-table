@@ -1,4 +1,4 @@
-import React, { memo, useMemo, useEffect } from 'react';
+import React, { memo, useMemo } from 'react';
 import List from 'rc-virtual-list';
 import { predefinedThemes, type TableTheme } from './themes';
 import type { VirtualTableColumn } from './types';
@@ -21,6 +21,18 @@ interface TableListProps {
   /** Expanded row keys */
   /** 展开的行键 */
   expandedRowKeys: string[];
+  /** Optional viewport height for rc-virtual-list; omitted renders all rows */
+  /** 列表视口高度；不传时不做虚拟化，渲染全部行 */
+  height?: number;
+  /** Fixed row height used by virtual list */
+  /** 虚拟列表的固定行高 */
+  itemHeight?: number;
+  /** Whether clicking the whole row toggles expansion */
+  /** 是否点击整行切换展开 */
+  expandRowByClick?: boolean;
+  /** Toggle callback for expanded row keys */
+  /** 切换展开行键的回调 */
+  onToggleExpand?: (key: string, expanded: string[]) => void;
   /** Children column name */
   /** 子项列名称 */
   childrenColumnName?: string;
@@ -69,6 +81,10 @@ const TableList = (props: TableListProps) => {
     dataSource,
     columns,
     expandedRowKeys,
+    height,
+    itemHeight,
+    expandRowByClick = false,
+    onToggleExpand,
     rowHeight,
     childrenColumnName,
     onRow,
@@ -129,6 +145,11 @@ const TableList = (props: TableListProps) => {
     index: number,
     expanded: string[]
   ): React.ReactNode => {
+    const children = dataItem[childrenColumnName as keyof typeof dataItem];
+    const hasChildren = Array.isArray(children) && children.length > 0;
+    const userRowProps = onRow ? onRow(dataItem, index) : {};
+    const { onClick: userOnClick, ...restRowProps } = userRowProps || {};
+
     return (
       <div
         key={dataItem[rowKey]}
@@ -143,18 +164,35 @@ const TableList = (props: TableListProps) => {
           borderBottom: getRowBorderStyle(),
           ['--agglo-row-hover-bg' as any]: theme.rowHoverBgColor || '#f5f5f5',
         } as React.CSSProperties}
-        {...(onRow ? onRow(dataItem, index) : {})}
+        {...restRowProps}
+        onClick={(event: React.MouseEvent<HTMLDivElement>) => {
+          if (expandRowByClick && hasChildren) {
+            const target = event.target as Element | null;
+            if (!target?.closest?.('button, a, input, select, textarea, [data-agglo-no-row-expand]')) {
+              onToggleExpand?.(String(dataItem[rowKey]), expanded);
+            }
+          }
+          userOnClick?.(event);
+        }}
       >
         {columns.map((column, colIndex) => (
           <div
             key={`${dataItem[rowKey]}-${column.dataIndex}`}
             className="agglo-tree-table-cell"
+            data-dataindex={column.dataIndex}
             style={{
               width: column.width,
               // 只为非最后一列添加右边框
               borderRight: colIndex < columns.length - 1 ? getColumnBorderStyle() : 'none',
             }}
-            onClick={column.onCellClick ? () => column.onCellClick?.(dataItem, index, expanded, dataItem._layer) : undefined}
+            onClick={
+              column.onCellClick
+                ? (event: React.MouseEvent<HTMLDivElement>) => {
+                    event.stopPropagation();
+                    column.onCellClick?.(dataItem, index, expanded, dataItem._layer);
+                  }
+                : undefined
+            }
           >
             <div className={`agglo-tree-table-cell-inner ${
               column.align === 'right' ? 'agglo-tree-table-cell-inner-right' : 
@@ -188,7 +226,8 @@ const TableList = (props: TableListProps) => {
       {dataSource?.length > 0 ? (
         <List
           data={newDataSource}
-          height={0}
+          height={height ?? 0}
+          itemHeight={itemHeight ?? rowHeight}
           itemKey={rowKey}
           className="virtual-list-container"
         >

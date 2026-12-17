@@ -272,6 +272,9 @@ export default () => {
 | loading | 加载状态 | `boolean` | `false` |
 | expandable | 可展开配置 | `ExpandableProps` | - |
 | theme | 主题模式或自定义主题对象 | `'default' \| 'antd' \| 'agGrid' \| 'light' \| 'dark' \| TableTheme` | `'light'` |
+| height | 表格滚动视口高度；传入后启用 rc-virtual-list 虚拟滚动（只挂载可见行），不传则渲染全部行 | `number \| string` | `-` |
+| resizable | 是否允许拖拽调整列宽 | `boolean` | `true` |
+| sticky | 是否启用粘性表头；固定高度时表头位于内部滚动列表上方保持可见 | `boolean` | `true` |
 
 ### ExpandableProps
 
@@ -280,7 +283,7 @@ export default () => {
 | defaultExpandedRowKeys | 默认展开的行键 | `string[]` | - |
 | childrenColumnName | 数据中子项列的名称 | `string` | `children` |
 | expandDataIndex | 展开列的数据索引 | `string` | `expand` |
-| expandRowByClick | 是否通过点击任意位置展开行 | `boolean` | `false` |
+| expandRowByClick | 是否点击整行（交互控件除外）切换展开；为 `false` 时仍显示展开列，点击展开图标切换 | `boolean` | `false` |
 | indentSize | 每级的缩进大小 | `number` | `15` |
 | expandColumnWidth | 展开列的宽度 | `number` | `150` |
 | expandColumnTitle | 展开列的标题 | `ReactNode` | - |
@@ -294,6 +297,9 @@ export default () => {
 - 拖拽调整后的列宽由 `VirtualTable` 以 dataIndex 覆盖表保存；展开、收起、全部展开/收起或容器尺寸变化不会重置用户设置的列宽。
 - `defaultExpandedRowKeys` 与行 key 在内部统一按字符串比较，支持数字类型的 `rowKey`。
 - 数据变化后已经不在当前树中的展开 key 会被过滤，不再影响展开图标和可见行窗口。
+- 只要数据中存在可展开子行，展开列默认显示；`expandRowByClick` 只控制是否支持点击整行展开，不再是展开列的显示开关。
+- `expandable.childrenColumnName` 支持自定义子项字段，展开图标的渲染、计数、展开 key 收集与 TableList 递归读取使用同一个字段名。
+- 列宽支持数字和带 `px` 的字符串；含百分比等无法换算的 CSS 宽度时不做整体等比缩放，避免宽度被算成 0。
 
 ### VirtualTableHandles
 
