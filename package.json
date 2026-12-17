@@ -1,6 +1,6 @@
 {
   "name": "agglo-tree-table",
-  "version": "1.0.4",
+  "version": "1.1.0",
   "description": "A React tree table component with aggregation capabilities for financial data | 一个支持金融数据聚合功能的 React 树形表格组件",
   "main": "dist/index.cjs.js",
   "module": "dist/index.es.js",
