@@ -3,7 +3,8 @@ import { resolve } from 'path';
 
 export default defineConfig({
   title: 'AggloTreeTable Component',
-  logo: '/logo.svg',
+  logo: '/agglo-tree-table/logo.svg',
+  favicons: ['/agglo-tree-table/logo.svg'],
   // GitHub Pages project site: https://lishaozheli.github.io/agglo-tree-table/
   base: '/agglo-tree-table/',
   publicPath: '/agglo-tree-table/',

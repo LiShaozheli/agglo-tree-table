@@ -5,7 +5,7 @@
 
 一个支持金融数据聚合功能的 React 树形表格组件，支持虚拟化渲染和大规模数据展示。
 
-[GitHub](https://github.com/LiShaozheli/agglo-tree-table) · [npm](https://www.npmjs.com/package/agglo-tree-table)
+[GitHub](https://github.com/LiShaozheli/agglo-tree-table) · [npm](https://www.npmjs.com/package/agglo-tree-table) · [在线演示](https://lishaozheli.github.io/agglo-tree-table/)
 
 > 金融持仓、估值、风险等报表里，常见需求是按账簿、标的、交易对手等维度做多级分组，并在每个分组上显示汇总数字。AggloTreeTable 把树形分组、虚拟滚动、BigNumber 精确聚合、粘性表头、列管理和主题收进一个 React 组件里。
 >
