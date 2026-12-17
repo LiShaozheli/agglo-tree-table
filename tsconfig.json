@@ -4,7 +4,7 @@
     "lib": [
       "dom",
       "dom.iterable",
-      "es2017"
+      "es2020"
     ],
     "allowJs": true,
     "skipLibCheck": true,
@@ -26,13 +26,10 @@
     "paths": {
       "agglo-tree-table": ["src"],
       "agglo-tree-table/*": ["src/*"]
-    },
-    "ignoreDeprecations": "6.0"
+    }
   },
   "include": [
-    "src",
-    "examples",
-    ".dumirc.ts"
+    "src"
   ],
   "exclude": [
     "node_modules",

@@ -49,6 +49,15 @@ interface SortableTreeItemProps {
   toggleExpanded: (path: string) => void;
 }
 
+// 浅拷贝列树并保留 render / onCellClick / ReactNode 标题等不可 JSON 序列化的字段
+const cloneColumns = (columns: VirtualTableColumn[]): VirtualTableColumn[] =>
+  columns.map(column => {
+    if (isGroupColumn(column)) {
+      return { ...column, children: cloneColumns(column.children) } as VirtualTableColumn;
+    }
+    return { ...column } as VirtualTableColumn;
+  });
+
 // 获取所有列（包括嵌套子列）
 const extractAllColumns = (cols: VirtualTableColumn[]) => {
   const allColumns: VirtualTableColumn[] = [];
@@ -247,8 +256,8 @@ const ColumnManager: React.FC<ColumnManagerProps> = ({
 
   // 切换列可见性
   const toggleColumnVisibility = (dataIndex: string) => {
-    // 创建列的深拷贝以避免直接修改原始数据
-    const newColumns = JSON.parse(JSON.stringify(columns));
+    // 拷贝列树以避免直接修改原始数据，同时保留 render / ReactNode 等字段
+    const newColumns = cloneColumns(columns);
 
     // 递归查找并更新列的可见性
     const updateColumnVisibility = (cols: VirtualTableColumn[]) => {
@@ -273,8 +282,7 @@ const ColumnManager: React.FC<ColumnManagerProps> = ({
 
   // 切换父级列及其所有子列的可见性
   const toggleParentColumnVisibility = (columnPath: string) => {
-    // 创建列的深拷贝以避免直接修改原始数据
-    const newColumns = JSON.parse(JSON.stringify(columns));
+    const newColumns = cloneColumns(columns);
 
     // 根据路径找到对应的列
     const pathParts = columnPath.split('-').map(Number);
@@ -316,8 +324,7 @@ const ColumnManager: React.FC<ColumnManagerProps> = ({
 
   // 切换所有列可见性
   const toggleAllColumns = (isVisible: boolean) => {
-    // 创建列的深拷贝以避免直接修改原始数据
-    const newColumns = JSON.parse(JSON.stringify(columns));
+    const newColumns = cloneColumns(columns);
 
     // 递归更新所有列的可见性
     const updateAllColumnsVisibility = (cols: VirtualTableColumn[]) => {

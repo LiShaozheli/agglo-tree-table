@@ -1,5 +1,4 @@
-import React, { useState, useEffect, useRef, useImperativeHandle, useMemo, forwardRef, memo } from 'react';
-import { useImmer } from 'use-immer';
+import React, { useState, useRef, useImperativeHandle, useMemo, forwardRef, memo } from 'react';
 import ResizeObserver from 'rc-resize-observer';
 import { CaretRightOutlined, PlusSquareOutlined, MinusSquareOutlined } from '@ant-design/icons';
 import type { TableTheme } from './themes';
@@ -150,30 +149,15 @@ const VirtualTable = forwardRef<VirtualTableHandles, VirtualTableProps>((props, 
     sticky
   } = props;
 
-  const [expandedRowKeys, setExpandedRowKeys] = useState(defaultExpandedRowKeys || []);
-  const [originalColumns, setOriginalColumns] = useImmer<VirtualTableColumn[]>([]);
+  const [expandedRowKeys, setExpandedRowKeys] = useState<string[]>(() => (defaultExpandedRowKeys || []).map(String));
+  const [columnWidths, setColumnWidths] = useState<Record<string, number>>({});
   const [tableWidth, setTableWidth] = useState(0);
 
   const tableRef = useRef<HTMLDivElement>(null);
 
-  // 处理列宽变化
+  // 处理列宽变化：只记录覆盖值，列定义和展开状态变化时不丢失用户拖拽结果
   const handleColumnWidthChange = (dataIndex: string, newWidth: number) => {
-    // 使用 Immer 更新 originalColumns 中对应列的宽度
-    setOriginalColumns(draft => {
-      const updateColumnWidth = (cols: any[]) => {
-        cols.forEach(column => {
-          if (column.children?.length > 0) {
-            // 递归处理子列
-            updateColumnWidth(column.children);
-          } else if (column.dataIndex === dataIndex) {
-            // 更新匹配的列宽
-            column.width = newWidth;
-          }
-        });
-      };
-
-      updateColumnWidth(draft);
-    });
+    setColumnWidths(previous => ({ ...previous, [dataIndex]: newWidth }));
   };
 
   // 处理主题配置
@@ -191,11 +175,11 @@ const VirtualTable = forwardRef<VirtualTableHandles, VirtualTableProps>((props, 
   };
 
   // 通用函数：递归获取所有可展开的行键值
-  const getAllRowKeys = (data: any[], keys: string[] = []): string[] => {
+  const getAllRowKeys = (data: Record<string, any>[], keys: string[] = []): string[] => {
     data.forEach(item => {
       const children = item[childrenColumnName as keyof typeof item];
       if (children && Array.isArray(children) && children.length > 0) {
-        keys.push(item[rowKey]);
+        if (item[rowKey] !== undefined && item[rowKey] !== null) keys.push(String(item[rowKey]));
         getAllRowKeys(children, keys);
       }
     });
@@ -206,6 +190,13 @@ const VirtualTable = forwardRef<VirtualTableHandles, VirtualTableProps>((props, 
   const allRowKeys = useMemo(() => {
     return getAllRowKeys(dataSource);
   }, [dataSource, childrenColumnName, rowKey]);
+
+  // 数据变化后，未出现在当前树中的旧 key 不再参与展开判断
+  const activeExpandedRowKeys = useMemo(
+    () => expandedRowKeys.filter(key => allRowKeys.includes(String(key))),
+    [expandedRowKeys, allRowKeys]
+  );
+  const hasExpandedRows = activeExpandedRowKeys.length > 0;
 
   // 全部展开
   const expandAll = () => {
@@ -234,7 +225,7 @@ const VirtualTable = forwardRef<VirtualTableHandles, VirtualTableProps>((props, 
         <div style={{ flex: 1 }}></div>
         <div style={{ flex: 1, textAlign: 'center' }}>{expandColumnTitle}</div>
         <div style={{ flex: 1, textAlign: 'right' }}>
-          {showExpandAll && expandedRowKeys.length === 0 && <PlusSquareOutlined
+          {showExpandAll && !hasExpandedRows && <PlusSquareOutlined
             style={{
               color: tableTheme.primaryColor || '#1890ff',
               fontSize: '16px',
@@ -242,7 +233,7 @@ const VirtualTable = forwardRef<VirtualTableHandles, VirtualTableProps>((props, 
             }}
             onClick={expandAll}
           />}
-          {showExpandAll && expandedRowKeys.length > 0 && <MinusSquareOutlined
+          {showExpandAll && hasExpandedRows && <MinusSquareOutlined
             style={{
               color: tableTheme.primaryColor || '#1890ff',
               fontSize: '16px',
@@ -262,9 +253,9 @@ const VirtualTable = forwardRef<VirtualTableHandles, VirtualTableProps>((props, 
     style: { cursor: 'pointer' },
     align: 'left',
     visible: expandRowByClick,
-    onCellClick: (record: Record<string, any>, index: number, expanded: string[]) => isOrNotExpend(record[rowKey], expanded),
+    onCellClick: (record: Record<string, any>, index: number, expanded: string[]) => isOrNotExpend(String(record[rowKey]), expanded),
     render: (value: any, record: Record<string, any>, index: number, expanded: string[], Layer: number) => {
-      const isExpend = expanded.includes(record[rowKey]);
+      const isExpend = expanded.includes(String(record[rowKey]));
       const getChiild = (data: Record<string, any>) => {
         if (!data.children) return null;
         if (expandIcon) return expandIcon(isExpend, data[expandDataIndex], data);
@@ -287,7 +278,7 @@ const VirtualTable = forwardRef<VirtualTableHandles, VirtualTableProps>((props, 
       };
       return getChiild(record);
     },
-  }), [expandColumnWidth, expandedRowKeys, showExpandAll, expandColumnTitle, expandDataIndex, tableTheme.primaryColor, indentSize, expandIcon, rowKey, expandRowByClick, allRowKeys]);
+  }), [expandColumnWidth, hasExpandedRows, showExpandAll, expandColumnTitle, expandDataIndex, tableTheme.primaryColor, indentSize, expandIcon, rowKey, expandRowByClick]);
 
   // 修改 getColumns 函数，支持列的 visible 属性
   const getColumns = (cols: VirtualTableColumn[]): VirtualTableColumn[] => {
@@ -445,11 +436,30 @@ const VirtualTable = forwardRef<VirtualTableHandles, VirtualTableProps>((props, 
     return assignWidth(columns);
   };
 
-  useEffect(() => {
+  const applyWidthOverrides = (
+    cols: VirtualTableColumn[],
+    widths: Record<string, number>
+  ): VirtualTableColumn[] =>
+    cols.map(column => {
+      if ('children' in column && Array.isArray(column.children)) {
+        return {
+          ...column,
+          children: applyWidthOverrides(column.children, widths),
+        } as VirtualTableColumn;
+      }
+      const dataIndex = 'dataIndex' in column ? column.dataIndex : undefined;
+      const overriddenWidth = dataIndex ? widths[dataIndex] : undefined;
+      if (typeof overriddenWidth === 'number') {
+        return { ...column, width: overriddenWidth } as VirtualTableColumn;
+      }
+      return column;
+    });
+
+  const visibleColumns = useMemo(() => {
     const filteredColumns = getColumns([expandColum, ...columns]);
-    const processedColumns = processColumnsWithWidth(filteredColumns);
-    setOriginalColumns(processedColumns);
-  }, [columns, expandRowByClick, expandColum, tableWidth]);
+    const sizedColumns = processColumnsWithWidth(filteredColumns);
+    return applyWidthOverrides(sizedColumns, columnWidths);
+  }, [columns, expandColum, tableWidth, columnWidths]);
 
   return (
     <ResizeObserver
@@ -466,7 +476,7 @@ const VirtualTable = forwardRef<VirtualTableHandles, VirtualTableProps>((props, 
       >
         <div className="virtual-table-min-width">
           <TableHeader
-            columns={originalColumns}
+            columns={visibleColumns}
             headerRowHeight={headerRowHeight}
             containerRef={tableRef} // 传递容器引用
             theme={tableTheme}
@@ -486,8 +496,8 @@ const VirtualTable = forwardRef<VirtualTableHandles, VirtualTableProps>((props, 
             <TableList
               rowKey={rowKey}
               dataSource={dataSource}
-              columns={originalColumns}
-              expandedRowKeys={expandedRowKeys}
+              columns={visibleColumns}
+              expandedRowKeys={activeExpandedRowKeys}
               rowHeight={rowHeight}
               childrenColumnName={childrenColumnName}
               onRow={onRow}

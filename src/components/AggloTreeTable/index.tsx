@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useRef, useMemo } from 'react';
 import VirtualTable, { type VirtualTableProps, type VirtualTableHandles } from '../VirtualTable';
-import { TreeClass } from '../../utils/treeClass';
+import { buildAggregatedTree } from '../../utils/treeClass';
 import ColumnManager from './columnManager';
 import GroupManager from './groupManager';
 import { predefinedThemes, type TableTheme } from '../VirtualTable/themes';
@@ -78,6 +78,22 @@ export interface AggloTreeTableHandles {
   collapseAll: () => void;
 }
 
+const sameStringArray = (a?: string[], b?: string[]): boolean => {
+  if (a === b) return true;
+  if (!Array.isArray(a) || !Array.isArray(b) || a.length !== b.length) return false;
+  return a.every((value, index) => value === b[index]);
+};
+
+const sameAggregateKeys = (a?: AggregateKeysType, b?: AggregateKeysType): boolean => {
+  if (a === b) return true;
+  if (!a || !b) return false;
+  return (
+    sameStringArray(a.addkeys, b.addkeys) &&
+    sameStringArray(a.addBNkeys, b.addBNkeys) &&
+    sameStringArray(a.equalKeys, b.equalKeys)
+  );
+};
+
 /**
  * A React tree table component with aggregation capabilities for financial data.
  * 一个支持金融数据聚合功能的 React 树形表格组件。
@@ -123,38 +139,65 @@ const AggloTreeTable = React.forwardRef<AggloTreeTableHandles, AggloTreeTablePro
   const expandable = props.expandable;
 
   const expandDataIndex = expandable?.expandDataIndex ?? 'expand';
+  const keyField = rowKey || 'id';
 
-  const [processedDataSource, setProcessedDataSource] = useState<Array<Record<string, any>>>([]);
   const [processedColumns, setProcessedColumns] = useState<VirtualTableColumn[]>(columns || []);
   const [currentGroupKeys, setCurrentGroupKeys] = useState<string[]>(groupKeys || []);
   const [currentAggregateKeys, setCurrentAggregateKeys] = useState<AggregateKeysType | undefined>(AggregateKeys);
   const virtualTableRef = useRef<VirtualTableHandles>(null);
+  const previousColumnsRef = useRef<VirtualTableColumn[] | undefined>(columns);
+  const previousGroupKeysRef = useRef<string[] | undefined>(groupKeys);
+  const previousAggregateKeysRef = useRef<AggregateKeysType | undefined>(AggregateKeys);
 
-  // 当外部 groupKeys 变化时，更新内部状态
+  // 同步外部 columns；内容引用未变化时不覆盖 ColumnManager 的本地调整
   useEffect(() => {
-    setCurrentGroupKeys(groupKeys || []);
+    const previous = previousColumnsRef.current;
+    const sameColumns =
+      previous === columns ||
+      (Array.isArray(previous) &&
+        Array.isArray(columns) &&
+        previous.length === columns.length &&
+        previous.every((column, index) => column === columns[index]));
+    if (!sameColumns) {
+      setProcessedColumns(columns || []);
+      previousColumnsRef.current = columns;
+    }
+  }, [columns]);
+
+  // 当外部 groupKeys 内容变化时，更新内部状态；内联数组引用变化不触发重置
+  useEffect(() => {
+    const previous = previousGroupKeysRef.current;
+    if (previous !== groupKeys) {
+      if (!sameStringArray(previous, groupKeys)) {
+        setCurrentGroupKeys(groupKeys || []);
+      }
+      previousGroupKeysRef.current = groupKeys;
+    }
   }, [groupKeys]);
 
-  // 当外部 AggregateKeys 变化时，更新内部状态
+  // 当外部 AggregateKeys 内容变化时，更新内部状态；内联对象引用变化不触发重置
   useEffect(() => {
-    setCurrentAggregateKeys(AggregateKeys);
+    const previous = previousAggregateKeysRef.current;
+    if (previous !== AggregateKeys) {
+      if (!sameAggregateKeys(previous, AggregateKeys)) {
+        setCurrentAggregateKeys(AggregateKeys);
+      }
+      previousAggregateKeysRef.current = AggregateKeys;
+    }
   }, [AggregateKeys]);
 
-  // 处理数据源，包括分组和聚合
-  useEffect(() => {
-    if (currentGroupKeys?.length < 1) {
-      setProcessedDataSource(dataSource);
-    } else {
-      const arrayTreeData = new TreeClass();
-      arrayTreeData.creatTreeData(dataSource, currentGroupKeys, rowKey, expandDataIndex);
-      if (!currentAggregateKeys) {
-        setProcessedDataSource(arrayTreeData.treeData);
-      } else {
-        const newData = arrayTreeData.addTree(currentAggregateKeys, sort);
-        setProcessedDataSource(Array.isArray(newData) ? newData : [newData]);
-      }
-    }
-  }, [dataSource, currentGroupKeys, rowKey, expandDataIndex, currentAggregateKeys, sort]);
+  // 派生数据直接由输入计算，避免 useEffect + setState 带来的空表闪烁与额外渲染
+  const processedDataSource = useMemo(() => {
+    if (!currentGroupKeys || currentGroupKeys.length < 1) return dataSource;
+    return buildAggregatedTree(
+      dataSource,
+      currentGroupKeys,
+      keyField,
+      expandDataIndex,
+      currentAggregateKeys,
+      sort
+    );
+  }, [dataSource, currentGroupKeys, keyField, expandDataIndex, currentAggregateKeys, sort]);
 
   // 使用useImperativeHandle暴露方法给父组件调用
   React.useImperativeHandle(ref, () => ({
@@ -203,8 +246,8 @@ const AggloTreeTable = React.forwardRef<AggloTreeTableHandles, AggloTreeTablePro
             {...restProps}
             columns={processedColumns}
             dataSource={processedDataSource}
-            rowKey={rowKey}
-            theme={theme}
+            rowKey={keyField}
+            theme={tableTheme}
             expandable={{
               expandRowByClick: currentGroupKeys?.length > 0,
               childrenColumnName: 'children',

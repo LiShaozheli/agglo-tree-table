@@ -4,10 +4,12 @@ import dts from 'vite-plugin-dts';
 import { resolve } from 'path';
 
 export default defineConfig({
+  publicDir: false,
   plugins: [
     react(),
     dts({
       insertTypesEntry: true,
+      exclude: ['src/**/*.test.*'],
     }),
   ],
   build: {
@@ -23,7 +25,13 @@ export default defineConfig({
         'react-dom',
         'bignumber.js',
         'rc-resize-observer',
-        'rc-virtual-list'
+        'rc-virtual-list',
+        '@ant-design/icons',
+        '@dnd-kit/core',
+        '@dnd-kit/sortable',
+        '@dnd-kit/utilities',
+        'immer',
+        'use-immer'
       ],
       output: {
         globals: {

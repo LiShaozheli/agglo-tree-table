@@ -14,12 +14,210 @@ export interface DataTreeType extends Record<string, any> {
 }
 
 /**
+ * Aggregation configuration.
+ * 聚合配置。
+ */
+export interface AggregateKeysConfig {
+  /** Keys summed with JavaScript numbers. 使用普通数值求和的键 */
+  addkeys?: string[];
+  /** Keys summed with BigNumber and returned as exact decimal strings. 使用 BigNumber 精确求和并返回十进制字符串的键 */
+  addBNkeys?: string[];
+  /** Keys displayed only when all children have the same value. 仅当所有子项值相同时展示的键 */
+  equalKeys?: string[];
+}
+
+export type TreeSort = (a: DataTreeType, b: DataTreeType) => number;
+
+const GROUP_KEY_PREFIX = '__agglo_group__:';
+
+function safeNumber(value: unknown): number {
+  if (value === null || value === undefined || value === '') return 0;
+  const n = typeof value === 'number' ? value : Number(value);
+  return Number.isFinite(n) ? n : 0;
+}
+
+function encodeGroupValue(value: unknown): string {
+  if (value === undefined) return 'u';
+  if (value === null) return 'n';
+  if (typeof value === 'string') return `s${value.length}:${value}`;
+  if (typeof value === 'number') return `d${String(value)}`;
+  if (typeof value === 'boolean') return `b${String(value)}`;
+  if (typeof value === 'bigint') return `i${value.toString()}`;
+  try {
+    return `o${JSON.stringify(value)}`;
+  } catch {
+    return `o${String(value)}`;
+  }
+}
+
+function makeGroupRowKey(groupPath: unknown[]): string {
+  // Type-tagged, length-prefixed encoding keeps keys distinct even when a group
+  // value is undefined/null or contains separator characters.
+  return `${GROUP_KEY_PREFIX}${groupPath.map(encodeGroupValue).join('|')}`;
+}
+
+function getChildren(node: DataTreeType): DataTreeType[] {
+  return Array.isArray(node.children) ? node.children : [];
+}
+
+/**
+ * Build a grouped tree from flat rows.
+ *
+ * The input rows are not mutated; leaf rows are shallow-copied. Grouping uses
+ * a Map per level so complexity is O(n * groupKeys.length) instead of O(n²).
+ * Group row keys are derived from the full group path, which is stable across
+ * data reorderings and avoids collisions between nested groups.
+ *
+ * 从平面行数据构建分组树。不修改输入行；每层使用 Map 索引，分组复杂度为
+ * O(n * groupKeys.length)；分组行 key 由完整分组路径生成，稳定且不会因
+ * 数据顺序变化而改变。
+ */
+export function buildGroupedTree(
+  dataSource: Array<Record<string, any>>,
+  keys: string[],
+  rowKey: string,
+  expandDataIndex: string
+): DataTreeType[] {
+  if (!Array.isArray(dataSource) || dataSource.length === 0) return [];
+  if (!Array.isArray(keys) || keys.length === 0) {
+    return dataSource.map(row => ({ ...row }));
+  }
+
+  const root: DataTreeType[] = [];
+  const childrenIndex = new WeakMap<DataTreeType[], Map<unknown, DataTreeType>>();
+
+  const indexFor = (parent: DataTreeType[]): Map<unknown, DataTreeType> => {
+    let index = childrenIndex.get(parent);
+    if (!index) {
+      index = new Map<unknown, DataTreeType>();
+      childrenIndex.set(parent, index);
+    }
+    return index;
+  };
+
+  const append = (parent: DataTreeType[], row: Record<string, any>, pathKeys: string[], groupPath: unknown[]): void => {
+    const [groupKey, ...restKeys] = pathKeys;
+    const groupValue = row[groupKey];
+    const index = indexFor(parent);
+    let groupNode = index.get(groupValue);
+
+    if (!groupNode) {
+      const nextPath = [...groupPath, groupValue];
+      groupNode = {
+        [expandDataIndex]: groupValue,
+        children: [],
+        [rowKey]: makeGroupRowKey(nextPath),
+        _rowKey_: groupKey,
+      } as DataTreeType;
+      index.set(groupValue, groupNode);
+      parent.push(groupNode);
+    }
+
+    if (restKeys.length > 0) {
+      append(groupNode.children as DataTreeType[], row, restKeys, [...groupPath, groupValue]);
+    } else {
+      (groupNode.children as DataTreeType[]).push({ ...row });
+    }
+  };
+
+  dataSource.forEach(row => append(root, row, keys, []));
+  return root;
+}
+
+/**
+ * Aggregate and sort a tree without mutating the input nodes.
+ * `addBNkeys` uses a BigNumber accumulator for the complete sum and returns
+ * the exact decimal string; `addkeys` returns a JavaScript number.
+ *
+ * 对树做聚合与排序，不修改输入节点。`addBNkeys` 全程使用 BigNumber 累加，
+ * 最终返回精确的十进制字符串；`addkeys` 返回 JavaScript number。
+ */
+export function aggregateTree(
+  tree: DataTreeType[],
+  aggregateKeys: AggregateKeysConfig = {},
+  sort?: TreeSort
+): DataTreeType[] {
+  if (!Array.isArray(tree)) return [];
+
+  const { addkeys = [], addBNkeys = [], equalKeys = [] } = aggregateKeys || {};
+  const bnOnlyKeys = addBNkeys.filter(key => !addkeys.includes(key));
+  const equalOnlyKeys = equalKeys.filter(key => !addkeys.includes(key) && !addBNkeys.includes(key));
+
+  const visit = (nodes: DataTreeType[]): DataTreeType[] => {
+    const aggregated = nodes.map(node => {
+      const sourceChildren = getChildren(node);
+      if (!Array.isArray(node.children) || sourceChildren.length === 0) {
+        return { ...node };
+      }
+
+      const children = visit(sourceChildren);
+      const next: DataTreeType = { ...node, children };
+      let count = 0;
+
+      children.forEach(child => {
+        count += safeNumber(child.length || getChildren(child).length);
+      });
+      next.length = count;
+
+      addkeys.forEach(key => {
+        next[key] = children.reduce((sum, child) => sum + safeNumber(child[key]), 0);
+      });
+
+      bnOnlyKeys.forEach(key => {
+        const total = children.reduce((sum, child) => {
+          const value = child[key];
+          if (value === null || value === undefined || value === '') return sum;
+          return sum.plus(value instanceof BN ? value : new BN(String(value)));
+        }, new BN(0));
+        next[key] = total.toString();
+      });
+
+      equalOnlyKeys.forEach(key => {
+        if (children.length === 0) {
+          next[key] = undefined;
+          return;
+        }
+        const first = children[0][key];
+        const allSame = children.every(child => child[key] === first);
+        next[key] = allSame ? first : '';
+      });
+
+      return next;
+    });
+
+    return typeof sort === 'function' ? [...aggregated].sort(sort) : aggregated;
+  };
+
+  return visit(tree);
+}
+
+/**
+ * One-shot pipeline: group flat rows, then aggregate and sort the resulting tree.
+ * 组合入口：先对平面数据分组，再聚合与排序。
+ */
+export function buildAggregatedTree(
+  dataSource: Array<Record<string, any>>,
+  keys: string[],
+  rowKey: string,
+  expandDataIndex: string,
+  aggregateKeys?: AggregateKeysConfig,
+  sort?: TreeSort
+): DataTreeType[] {
+  const grouped = buildGroupedTree(dataSource, keys, rowKey, expandDataIndex);
+  if (!aggregateKeys) return grouped;
+  return aggregateTree(grouped, aggregateKeys, sort);
+}
+
+/**
  * A utility class for handling tree data operations.
  * 一个处理树形数据操作的工具类。
- * 
- * This class provides methods for creating tree structures from flat data,
- * grouping data by keys, and aggregating values across tree nodes.
- * 该类提供了从平面数据创建树形结构、按键分组数据以及跨树节点聚合值的方法。
+ *
+ * Prefer the pure functions `buildGroupedTree` / `aggregateTree` /
+ * `buildAggregatedTree` for new code; this class stays for backwards
+ * compatibility with earlier releases.
+ *
+ * 新代码优先使用纯函数 `buildGroupedTree` / `aggregateTree` /
+ * `buildAggregatedTree`；该类保留用于兼容旧版本的调用方式。
  */
 export class TreeClass {
   /** Tree data */
@@ -31,149 +229,83 @@ export class TreeClass {
   }
 
   /**
-   * Create tree data from flat data source
-   * 从平面数据源创建树形数据
-   * @param dataSource - Flat data array
-   * @param dataSource - 平面数据数组
-   * @param groupKeys - Keys to group by
-   * @param groupKeys - 用于分组的键
-   * @param rowKey - Unique row key
-   * @param rowKey - 唯一行键
-   * @param expandDataIndex - Expand data index
-   * @param expandDataIndex - 展开数据索引
+   * Create tree data from flat data source.
+   * 从平面数据源创建树形数据。
    */
   public creatTreeData = (
     dataSource: Array<Record<string, any>>,
     keys: string[],
-    groupKeys: string,
-    expandDataIndex: string
-  ) => {
-    dataSource.forEach(item => this.pushData(this.treeData, item, keys, groupKeys, expandDataIndex));
+    rowKey: string,
+    expandDataIndex = 'expand'
+  ): void => {
+    this.treeData = buildGroupedTree(dataSource, keys, rowKey || 'id', expandDataIndex || 'expand');
+  };
+
+  /** Correctly-spelled alias for `creatTreeData`. */
+  public createTreeData = (
+    dataSource: Array<Record<string, any>>,
+    keys: string[],
+    rowKey: string,
+    expandDataIndex = 'expand'
+  ): void => {
+    this.creatTreeData(dataSource, keys, rowKey, expandDataIndex);
   };
 
   /**
-   * Aggregate tree data
-   * 聚合树形数据
-   * @param tree - Tree data array
-   * @param tree - 树形数据数组
-   * @param aggregateKeys - Keys for aggregation
-   * @param aggregateKeys - 用于聚合的键
-   * @param treeItem - Tree item
-   * @param treeItem - 树项
-   * @param sort - Sort function
-   * @param sort - 排序函数
+   * Aggregate a tree branch. Kept for backwards compatibility.
+   * 对树分支做聚合，保留用于兼容旧调用。
    */
   public addTreeData = (
     tree: DataTreeType[],
-    aggregateKeys: { addkeys?: string[]; addBNkeys?: string[]; equalKeys?: string[] },
+    aggregateKeys: AggregateKeysConfig,
     treeItem?: DataTreeType,
-    sort: (a: any, b: any) => number = () => 1
+    sort?: TreeSort
   ): DataTreeType | DataTreeType[] => {
-    if (tree?.length < 1) return treeItem || tree;
+    if (!Array.isArray(tree) || tree.length === 0) return treeItem ? { ...treeItem } : [];
+    const aggregated = aggregateTree(tree, aggregateKeys, sort);
+    if (!treeItem) return aggregated;
 
-    const newTree = tree
-      .map(dataItem => this.addTreeData(dataItem.children || [], aggregateKeys, dataItem, sort))
-      .sort(sort);
-
-    if (!treeItem) return newTree;
-
-    const obj: Record<string, any> = { length: 0 };
-    const { addkeys = [], addBNkeys = [], equalKeys = [] } = aggregateKeys;
-
-    newTree.forEach(data => {
-      // 修复类型错误：确保 data 是 DataTreeType 类型再访问 children 属性
-      const treeData = Array.isArray(data) ? { children: data } : data;
-      obj.length = obj.length + (treeData?.length || treeData?.children?.length || 0);
-
-      // 修复类型错误：添加类型断言确保 data 是 DataTreeType 类型
-      const dataItem = data as DataTreeType;
-      Object.keys(data).forEach(key => {
-        if (addkeys.includes(key)) {
-          obj[key] = (obj[key] || 0) + (dataItem[key] || 0);
-        }
-        if (addBNkeys.includes(key) && !addkeys.includes(key)) {
-          obj[key] = new BN(obj[key] || 0).plus(dataItem[key] || 0).toNumber();
-        }
-        if (equalKeys.includes(key) && !addBNkeys.includes(key) && !addkeys.includes(key)) {
-          if (obj[key] === null || obj[key] === undefined) {
-            obj[key] = dataItem[key];
-          }
-          if (obj[key] !== dataItem[key]) {
-            obj[key] = '';
-          }
-        }
-      });
+    const children = aggregated;
+    const next: DataTreeType = { ...treeItem, children };
+    let count = 0;
+    children.forEach(child => {
+        count += safeNumber(child.length || getChildren(child).length);
     });
+    next.length = count;
 
-    return Object.assign(treeItem, obj);
+    const { addkeys = [], addBNkeys = [], equalKeys = [] } = aggregateKeys || {};
+    addkeys.forEach(key => {
+      next[key] = children.reduce((sum, child) => sum + safeNumber(child[key]), 0);
+    });
+    addBNkeys
+      .filter(key => !addkeys.includes(key))
+      .forEach(key => {
+        const total = children.reduce((sum, child) => {
+          const value = child[key];
+          if (value === null || value === undefined || value === '') return sum;
+          return sum.plus(value instanceof BN ? value : new BN(String(value)));
+        }, new BN(0));
+        next[key] = total.toString();
+      });
+    equalKeys
+      .filter(key => !addkeys.includes(key) && !addBNkeys.includes(key))
+      .forEach(key => {
+        if (children.length === 0) {
+          next[key] = undefined;
+          return;
+        }
+        const first = children[0][key];
+        next[key] = children.every(child => child[key] === first) ? first : '';
+      });
+    return next;
   };
 
   /**
-   * Add tree data with aggregation
-   * 添加带聚合的树形数据
-   * @param aggregateKeys - Keys for aggregation
-   * @param aggregateKeys - 用于聚合的键
-   * @param sort - Sort function
-   * @param sort - 排序函数
+   * Aggregate the current tree and return a new tree array.
+   * 聚合当前树并返回新的树数组。
    */
-  public addTree = (
-    aggregateKeys: {
-      addkeys?: string[];
-      addBNkeys?: string[];
-      equalKeys?: string[];
-    },
-    sort: (a: any, b: any) => number = () => 1
-  ) => {
-    // 修复类型错误：将 null 改为 undefined 以匹配可选参数类型
-    return this.addTreeData(this.treeData, aggregateKeys, undefined, sort);
-  };
-
-  /**
-   * Push data to tree
-   * 向树中添加数据
-   * @param dataArr - Data array
-   * @param dataArr - 数据数组
-   * @param data - Data item
-   * @param data - 数据项
-   * @param keys - Keys to group by
-   * @param groupKeys - 用于分组的键
-   * @param rowKey - Row key
-   * @param rowKey - 行键
-   * @param expandDataIndex - Expand data index
-   * @param expandDataIndex - 展开数据索引
-   */
-  protected pushData = (
-    dataArr: DataTreeType[],
-    data: Record<string, any>,
-    groupKeys: string[],
-    rowKey: string,
-    expandDataIndex: string
-  ) => {
-    const thisKeys = [...groupKeys];
-    if (thisKeys.length < 1) return;
-    const groupKey = thisKeys.shift();
-
-    if (groupKey === undefined || groupKey === null) return;
-
-    const isHas = dataArr.some(item => item[expandDataIndex] === data[groupKey]);
-
-    if (!isHas) {
-      dataArr.push({
-        [expandDataIndex]: data[groupKey],
-        children: [],
-        [rowKey]: `${data[groupKey]}-${data[rowKey]}`,
-        _rowKey_: groupKey,
-      });
-    }
-
-    dataArr.forEach(item => {
-      if (item[expandDataIndex] === data[groupKey]) {
-        if (thisKeys.length > 0) {
-          this.pushData(item.children || [], data, thisKeys, rowKey, expandDataIndex);
-        } else {
-          item.children?.push(data);
-        }
-      }
-    });
+  public addTree = (aggregateKeys: AggregateKeysConfig, sort?: TreeSort): DataTreeType[] => {
+    this.treeData = aggregateTree(this.treeData, aggregateKeys, sort);
+    return this.treeData;
   };
 }

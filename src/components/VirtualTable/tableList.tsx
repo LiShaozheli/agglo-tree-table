@@ -104,7 +104,7 @@ const TableList = (props: TableListProps) => {
     const newDataSource = data.reduce((acc: Record<string, any>[], item: Record<string, any>) => {
       const newItem = { ...item, _layer: Layer };
       acc.push(newItem);
-      const isExpanded = expandedRowKeys.includes(item[rowKey]);
+      const isExpanded = expandedRowKeys.includes(String(item[rowKey]));
       // 如果有子项，则递归处理
       const children = item[childrenColumnName as keyof typeof item];
       if (isExpanded && children && Array.isArray(children) && children.length > 0) {
@@ -123,18 +123,6 @@ const TableList = (props: TableListProps) => {
   // 展平列结构以用于渲染行
   const flattenedColumns = useMemo(() => flattenColumns(columns), [columns]);
 
-  // 处理鼠标悬停事件
-  const handleMouseEnter = (e: React.MouseEvent<HTMLDivElement>, rowHoverBgColor?: string) => {
-    e.currentTarget.style.backgroundColor = rowHoverBgColor || '#f5f5f5';
-  };
-
-  const handleMouseLeave = (e: React.MouseEvent<HTMLDivElement>, index: number, bodyBgColor?: string, alternatingRowBgColor?: string) => {
-    // 恢复原来的背景色
-    e.currentTarget.style.backgroundColor = index % 2 === 0
-      ? (bodyBgColor || '#ffffff')
-      : (alternatingRowBgColor || '#f5f5f5');
-  };
-
   const renderRow = (
     dataItem: Record<string, any>,
     columns: VirtualTableColumn[],
@@ -152,11 +140,9 @@ const TableList = (props: TableListProps) => {
           height: rowHeight,
           color: theme.bodyTextColor,
           fontSize: theme.fontSize,
-          // 使用新的行边框配置
           borderBottom: getRowBorderStyle(),
-        }}
-        onMouseEnter={(e) => handleMouseEnter(e, theme.rowHoverBgColor)}
-        onMouseLeave={(e) => handleMouseLeave(e, index, theme.bodyBgColor, theme.alternatingRowBgColor)}
+          ['--agglo-row-hover-bg' as any]: theme.rowHoverBgColor || '#f5f5f5',
+        } as React.CSSProperties}
         {...(onRow ? onRow(dataItem, index) : {})}
       >
         {columns.map((column, colIndex) => (
@@ -194,6 +180,9 @@ const TableList = (props: TableListProps) => {
       <style>{`
         .agglo-tree-table-row {
           transition: background-color 0.3s cubic-bezier(0.645, 0.045, 0.355, 1);
+        }
+        .agglo-tree-table-row:hover {
+          background-color: var(--agglo-row-hover-bg, #f5f5f5) !important;
         }
       `}</style>
       {dataSource?.length > 0 ? (

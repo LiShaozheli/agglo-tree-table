@@ -15,9 +15,10 @@ export { predefinedThemes };
 // 导出 StickyContainer 组件
 export { default as StickyContainer } from './components/StickyContainer';
 
-// Export TreeClass utility
-// 导出 TreeClass 工具类
-export { TreeClass } from './utils/treeClass';
+// Export tree utilities (pure functions + backwards-compatible class)
+// 导出树工具（纯函数 + 向后兼容的类）
+export { TreeClass, buildGroupedTree, aggregateTree, buildAggregatedTree } from './utils/treeClass';
+export type { DataTreeType, AggregateKeysConfig, TreeSort } from './utils/treeClass';
 
 // Export DOM utilities
 // 导出 DOM 工具函数
@@ -27,4 +28,5 @@ export { calculateFixedElementsHeight } from './utils/domUtils';
 // 导出 TypeScript 类型
 export type { AggloTreeTableProps, AggloTreeTableHandles, AggregateKeysType } from './components/AggloTreeTable';
 export type { VirtualTableProps, VirtualTableHandles, ExpandableProps } from './components/VirtualTable';
+export type { VirtualTableColumn } from './components/VirtualTable/types';
 export type { StickyContainerProps } from './components/StickyContainer';
