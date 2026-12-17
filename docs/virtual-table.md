@@ -264,15 +264,14 @@ export default () => {
 | 属性 | 说明 | 类型 | 默认值 |
 | --- | --- | --- | --- |
 | rowKey | 唯一行键 | `string` | - |
-| columns | 表格列配置 | `any[]` | `[]` |
+| columns | 表格列配置 | `VirtualTableColumn[]` | `[]` |
 | dataSource | 表格数据源 | `Array<Record<string, any>>` | `[]` |
 | rowHeight | 每行的高度 | `number` | `40` |
 | headerRowHeight | 表头行的高度 | `number` | `40` |
 | onRow | 行事件处理器 | `(record: any, index: any) => Record<string, any>` | - |
-| displayColumns | 要显示的列（仅显示这些列） | `string[]` | `[]` |
 | loading | 加载状态 | `boolean` | `false` |
 | expandable | 可展开配置 | `ExpandableProps` | - |
-| theme | 主题模式 | `'light' \| 'dark'` | `'light'` |
+| theme | 主题模式或自定义主题对象 | `'default' \| 'antd' \| 'agGrid' \| 'light' \| 'dark' \| TableTheme` | `'light'` |
 
 ### ExpandableProps
 
@@ -289,6 +288,12 @@ export default () => {
 | showExpandAll | 是否显示全部展开/收起按钮 | `boolean` | `false` |
 | onExpandAll | 全部展开时的回调函数 | `() => void` | - |
 | onCollapseAll | 全部收起时的回调函数 | `() => void` | - |
+
+### 行为说明
+
+- 拖拽调整后的列宽由 `VirtualTable` 以 dataIndex 覆盖表保存；展开、收起、全部展开/收起或容器尺寸变化不会重置用户设置的列宽。
+- `defaultExpandedRowKeys` 与行 key 在内部统一按字符串比较，支持数字类型的 `rowKey`。
+- 数据变化后已经不在当前树中的展开 key 会被过滤，不再影响展开图标和可见行窗口。
 
 ### VirtualTableHandles
 

@@ -202,7 +202,7 @@ export default () => {
 
 ### 控制粘滞功能的启用/禁用
 
-可以通过 [sticky](file:///d:/work/agglo-tree-table/src/components/StickyContainer/index.tsx#L27-L32) 属性控制是否启用粘滞功能：
+可以通过 `sticky` 属性控制是否启用粘滞功能：
 
 ```tsx
 import React, { useRef, useState } from 'react';
@@ -289,4 +289,4 @@ StickyContainer 组件通过以下方式实现粘滞效果：
 2. **水平同步**：为了实现水平滚动同步，容器需要有明确的滚动行为
 3. **固定元素检测**：组件会自动检测页面上的固定元素，但只检测位于页面顶部的元素
 4. **性能考虑**：在复杂的页面布局中，固定元素检测可能会影响性能，建议在必要时进行优化
-5. **粘滞功能控制**：通过 [sticky](file:///d:/work/agglo-tree-table/src/components/StickyContainer/index.tsx#L27-L32) 属性可以动态控制是否启用粘滞功能，默认为启用状态
+5. **粘滞功能控制**：通过 `sticky` 属性可以动态控制是否启用粘滞功能，默认为启用状态

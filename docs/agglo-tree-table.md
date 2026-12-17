@@ -9,102 +9,65 @@ group:
 
 # AggloTreeTable - 聚合树形表格
 
-AggloTreeTable 是一个功能强大的 React 组件，它通过树形数据分组和聚合功能扩展了虚拟化表格。它特别适用于需要在多个维度上对数据进行分组和汇总的金融应用。
+AggloTreeTable 是一个面向金融报表与大数据的 React 树形表格组件：支持多级数据分组、BigNumber 精确聚合、虚拟滚动、列管理、分组管理与主题定制。组件按“数据 + 配置 + 交互状态推导视图”的方式实现，所有展示结果都可以由输入状态重新计算。
+
+## 设计思想：由数据推导视图
+
+```text
+dataSource + groupKeys
+        │  buildGroupedTree（每层 Map 索引）
+        ▼
+   分组树
+        │  aggregateTree（addkeys / addBNkeys / equalKeys / sort）
+        ▼
+processedDataSource（分组行 + 聚合行）
+        │  VirtualTable（展开状态 + 列宽覆盖 + 可见列）
+        ▼
+   当前可见行窗口 → DOM
+```
+
+- `AggloTreeTable` 使用 `useMemo` 从 `dataSource`、`groupKeys`、`AggregateKeys`、`sort` 直接派生 `processedDataSource`。
+- `GroupManager` / `ColumnManager` 的交互只更新配置状态；展开、收起、全部展开/收起只更新 `expandedRowKeys`。
+- `VirtualTable` 把展开状态、滚动位置、列宽覆盖和可见列推导成最终渲染的列与可见行；拖拽过的列宽不会因展开/收起或容器 resize 而丢失。
+- 分组与聚合本身由纯函数完成，不修改输入数据，可在非 React 环境或服务端复用。
 
 ## 代码演示
 
 ### 基础用法
 
-通过 `groupKeys` 属性指定分组字段，组件会自动将数据按照指定字段进行分组。
+通过 `groupKeys` 指定分组字段，`AggregateKeys` 指定聚合规则。
 
-<code src="../examples/basic-example.tsx" title="基础示例" description="最基本的 AggloTreeTable 用法，展示数据分组和聚合功能"></code>
+<code src="../examples/basic-example.tsx" title="基础示例" description="按部门、组别分组，展示普通求和、BigNumber 精确求和与 equalKeys"></code>
 
 ### 使用列管理功能
 
-通过 `showColumnManagement` 属性启用列管理功能，用户可以通过界面控制列的显示与隐藏。
+通过 `showColumnManagement` 启用列管理，支持列显示/隐藏、嵌套列与拖拽排序；切换可见性时会保留列的 `render`、`onCellClick` 与 ReactNode 标题。
 
-<code src="../examples/column-management-example.tsx" title="列管理示例" description="展示如何使用内置的列管理功能控制列的显示与隐藏"></code>
+<code src="../examples/column-management-example.tsx" title="列管理示例" description="展示内置列管理功能"></code>
 
 ### 使用全部展开/收起功能
 
-通过 [showExpandAll](file:///d:/work/agglo-tree-table/src/components/VirtualTable/index.tsx#L36-L36) 属性启用全部展开/收起功能，并通过 ref 调用相关方法。
+通过 `expandable.showExpandAll` 显示全部展开/收起按钮，也通过 `ref` 调用 `expandAll` / `collapseAll`。
 
 ```tsx
 import React, { useRef } from 'react';
-import { AggloTreeTable, AggloTreeTableHandles } from 'agglo-tree-table';
+import { AggloTreeTable, type AggloTreeTableHandles } from 'agglo-tree-table';
+
+const columns = [
+  { title: '资产类别', dataIndex: 'assetClass', width: 150 },
+  { title: '行业', dataIndex: 'sector', width: 150 },
+  { title: '标的', dataIndex: 'instrument', width: 150 },
+  { title: '名义金额', dataIndex: 'notional', width: 140 },
+];
+
+const data = [
+  { id: '1', assetClass: '股票', sector: '科技', instrument: 'AAPL', notional: '1000000.00' },
+  { id: '2', assetClass: '股票', sector: '科技', instrument: 'GOOGL', notional: '2000000.00' },
+  { id: '3', assetClass: '股票', sector: '金融', instrument: 'JPM', notional: '1500000.00' },
+  { id: '4', assetClass: '债券', sector: '政府', instrument: 'T-Bond', notional: '3000000.00' },
+];
 
 export default () => {
-  const columns = [
-    {
-      title: '资产类别',
-      dataIndex: 'assetClass',
-      width: 150,
-    },
-    {
-      title: '行业',
-      dataIndex: 'sector',
-      width: 150,
-    },
-    {
-      title: ' instrument',
-      dataIndex: 'instrument',
-      width: 150,
-    },
-    {
-      title: '名义金额',
-      dataIndex: 'notional',
-      width: 120,
-    },
-    {
-      title: '现值',
-      dataIndex: 'pv',
-      width: 100,
-    }
-  ];
-
-  const data = [
-    {
-      id: '1',
-      assetClass: '股票',
-      sector: '科技',
-      instrument: 'AAPL',
-      notional: 1000000,
-      pv: 10000,
-    },
-    {
-      id: '2',
-      assetClass: '股票',
-      sector: '科技',
-      instrument: 'GOOGL',
-      notional: 2000000,
-      pv: 25000,
-    },
-    {
-      id: '3',
-      assetClass: '股票',
-      sector: '金融',
-      instrument: 'JPM',
-      notional: 1500000,
-      pv: 15000,
-    },
-    {
-      id: '4',
-      assetClass: '债券',
-      sector: '政府',
-      instrument: 'T-Bond',
-      notional: 3000000,
-      pv: 5000,
-    },
-    {
-      id: '5',
-      assetClass: '债券',
-      sector: '企业',
-      instrument: 'Corp Bond',
-      notional: 2500000,
-      pv: 7500,
-    }
-  ];
-
   const ref = useRef<AggloTreeTableHandles>(null);
 
   return (
@@ -116,8 +79,9 @@ export default () => {
         columns={columns}
         dataSource={data}
         groupKeys={['assetClass', 'sector']}
+        AggregateKeys={{ addBNkeys: ['notional'] }}
         rowKey="id"
-        showExpandAll
+        expandable={{ showExpandAll: true }}
       />
     </div>
   );
@@ -126,9 +90,7 @@ export default () => {
 
 ### 嵌套表头示例
 
-AggloTreeTable 支持嵌套表头，可以创建复杂的表头结构来更好地组织和展示数据。
-
-<code src="../examples/nested-header-example.tsx" title="嵌套表头示例" description="展示如何使用嵌套表头来组织复杂的表格结构"></code>
+<code src="../examples/nested-header-example.tsx" title="嵌套表头示例" description="使用嵌套表头组织复杂的列结构"></code>
 
 ## API
 
@@ -136,369 +98,91 @@ AggloTreeTable 支持嵌套表头，可以创建复杂的表头结构来更好�
 
 | 属性 | 说明 | 类型 | 默认值 |
 | --- | --- | --- | --- |
-| groupKeys | 用于分组的键，按层级顺序排列 | `string[]` | - |
-| AggregateKeys | 数据聚合配置 | `AggregateKeysType` | - |
-| sort | 树节点排序函数 | `(a: any, b: any) => number` | `() => 1` |
-| columns | 表格列配置 | `any[]` | - |
-| dataSource | 表格数据源 | `Array<Record<string, any>>` | - |
-| rowKey | 唯一行键 | `string` | - |
-| displayColumns | 要显示的列（仅显示这些列） | `string[]` | `[]` |
-| showColumnManagement | 是否显示列管理组件 | `boolean` | `false` |
+| groupKeys | 用于分组的键，按层级顺序排列 | `string[]` | `-` |
+| AggregateKeys | 数据聚合配置 | `AggregateKeysType` | `-` |
+| sort | 树节点排序函数；不传则保持输入顺序 | `(a: any, b: any) => number` | `-` |
+| columns | 表格列配置 | `VirtualTableColumn[]` | `-` |
+| dataSource | 表格数据源 | `Array<Record<string, any>>` | `[]` |
+| rowKey | 唯一行键 | `string` | `id`（未传时兜底） |
+| showColumnManagement | 是否显示列管理器 | `boolean` | `false` |
+| columnManagerPosition | 列管理器位置 | `'left' \| 'right'` | `'right'` |
+| showGroupManagement | 是否显示分组管理器 | `boolean` | `false` |
+| groupManagerPosition | 分组管理器位置 | `'top' \| 'bottom'` | `'top'` |
+| useHighPrecision | 分组管理器新增聚合字段时默认归入 `addBNkeys` | `boolean` | `false` |
+| width / height | 容器宽高 | `number \| string` | `'100%'` / `-` |
 | loading | 加载状态 | `boolean` | `false` |
-| expandable | 可展开配置，参考 VirtualTable 的 expandable 属性 | `ExpandableProps` | - |
+| expandable | 可展开配置 | `ExpandableProps` | `-` |
+
+> `displayColumns` 在当前版本未实现，已从 API 中移除；请通过 `columns` 的 `visible` 字段或列管理器控制可见列。
 
 ### AggregateKeysType
 
 | 属性 | 说明 | 类型 | 默认值 |
 | --- | --- | --- | --- |
-| addkeys | 应使用简单加法求和的键 | `string[]` | - |
-| addBNkeys | 应使用 BigNumber 精确计算求和的键 | `string[]` | - |
-| equalKeys | 仅当所有子项值相等时才显示的键 | `string[]` | - |
+| addkeys | 普通数值求和的键：输入转 number 后相加，分组结果返回 number | `string[]` | `-` |
+| addBNkeys | BigNumber 精确求和的键：全程 BigNumber 累加，分组结果返回精确十进制字符串（如 `'52000.5'`） | `string[]` | `-` |
+| equalKeys | 仅当所有子项值严格相等时才显示该值；否则显示 `''`（包括 null / undefined 的边界处理） | `string[]` | `-` |
+
+同一字段同时出现在多个列表时，优先级为 `addkeys` → `addBNkeys` → `equalKeys`。
 
 ### ExpandableProps
 
 | 属性 | 说明 | 类型 | 默认值 |
 | --- | --- | --- | --- |
-| defaultExpandedRowKeys | 默认展开的行键 | `string[]` | - |
+| defaultExpandedRowKeys | 默认展开的行键，内部统一归一化为字符串（支持数字 rowKey） | `string[]` | `-` |
 | childrenColumnName | 数据中子项列的名称 | `string` | `children` |
 | expandDataIndex | 展开列的数据索引 | `string` | `expand` |
-| expandRowByClick | 是否通过点击任意位置展开行 | `boolean` | `false` |
-| indentSize | 每级的缩进大小 | `number` | `15` |
-| expandColumnWidth | 展开列的宽度 | `number` | `150` |
-| expandColumnTitle | 展开列的标题 | `ReactNode` | - |
-| expandIcon | 自定义展开图标渲染器 | `(isExpend: boolean, value: ReactNode, record: Record<string, any>) => ReactNode` | - |
+| expandRowByClick | 是否通过点击展开列展开行；存在 `groupKeys` 时默认开启 | `boolean` | `false`（有分组时 `true`） |
+| indentSize | 每级缩进像素 | `number` | `15` |
+| expandColumnWidth | 展开列宽度 | `number` | `150` |
+| expandColumnTitle | 展开列标题 | `ReactNode` | `-` |
+| expandIcon | 自定义展开图标渲染器 | `(isExpend: boolean, value: ReactNode, record: Record<string, any>) => ReactNode` | `-` |
 | showExpandAll | 是否显示全部展开/收起按钮 | `boolean` | `false` |
-| onExpandAll | 全部展开时的回调函数 | `() => void` | - |
-| onCollapseAll | 全部收起时的回调函数 | `() => void` | - |
+| onExpandAll / onCollapseAll | 全部展开/收起回调 | `() => void` | `-` |
 
 ### AggloTreeTableHandles
 
-通过 ref 可以访问以下方法：
-
 | 方法名 | 说明 | 类型 |
 | --- | --- | --- |
-| expandAll | 展开所有行 | `() => void` |
-| collapseAll | 收起所有行 | `() => void` |
+| expandAll | 展开所有可展开节点 | `() => void` |
+| collapseAll | 收起所有节点 | `() => void` |
+
+## 纯函数工具
+
+组件入口同时导出不依赖 React 的树数据工具：
+
+```ts
+import {
+  buildGroupedTree,
+  aggregateTree,
+  buildAggregatedTree,
+  type AggregateKeysConfig,
+} from 'agglo-tree-table';
+
+const tree = buildAggregatedTree(rows, ['department', 'group'], 'id', 'expand', {
+  addkeys: ['age'],
+  addBNkeys: ['salary'],
+  equalKeys: ['performance'],
+} satisfies AggregateKeysConfig);
+```
+
+| 导出 | 说明 |
+| --- | --- |
+| `buildGroupedTree(dataSource, groupKeys, rowKey, expandDataIndex)` | 用每层 Map 索引构建多级分组树，复杂度 O(n × 分组层级)，不修改输入行；分组行 key 由完整路径生成 |
+| `aggregateTree(tree, aggregateKeys, sort?)` | 不可变地聚合与排序；返回新树，不修改输入 |
+| `buildAggregatedTree(dataSource, groupKeys, rowKey, expandDataIndex, aggregateKeys?, sort?)` | 分组 + 聚合 + 排序的一次性入口 |
+| `TreeClass` | 兼容旧版的类包装；`creatTreeData` 保留并新增拼写正确的 `createTreeData`，`addTree` 返回聚合后的新树 |
+
+## 质量与测试
+
+- 17 个 Vitest + Testing Library 测试覆盖聚合边界、多级分组、稳定 key、不可变更新、列配置同步、数值展开 key、展开后的列宽保持。
+- 运行：`pnpm test`、`pnpm typecheck`、`pnpm build`。
+- 构建产物：`dist/index.es.js`、`dist/index.cjs.js`、`dist/index.d.ts`、`dist/style.css`。
 
 ## 使用场景
 
-### 金融数据分析
+- 金融持仓、估值、风险报表：按账簿、资产类别、交易对手等多维分组，金额字段使用 `addBNkeys` 保持精度。
+- 中后台运营报表：需要列显示/隐藏、拖拽排序、列宽调整与主题统一。
+- 数据量在万级以上的树形明细表：虚拟滚动只渲染可见窗口。
 
-AggloTreeTable 特别适用于金融领域，可以对大量交易数据进行分组和聚合分析：
-
-```tsx
-import React from 'react';
-import { AggloTreeTable } from 'agglo-tree-table';
-
-const financialData = [
-  {
-    id: '1',
-    assetClass: 'Equity',
-    sector: 'Technology',
-    instrument: 'AAPL',
-    currency: 'USD',
-    notional: 1000000,
-    pv: 10000,
-    delta: 500,
-    gamma: 0.2,
-    vega: 100,
-    theta: -5
-  }
-];
-
-const columns = [
-  {
-    title: 'Instrument',
-    dataIndex: 'instrument',
-    width: 150,
-  },
-  {
-    title: 'Notional',
-    dataIndex: 'notional',
-    width: 120,
-  },
-  {
-    title: 'PV',
-    dataIndex: 'pv',
-    width: 100,
-  },
-  {
-    title: 'Delta',
-    dataIndex: 'delta',
-    width: 100,
-  }
-];
-
-export default () => (
-  <AggloTreeTable
-    columns={columns}
-    dataSource={financialData}
-    groupKeys={['assetClass', 'sector', 'instrument']}
-    rowKey="id"
-    AggregateKeys={{
-      equalKeys: ['currency'],
-      addBNkeys: ['notional', 'pv', 'delta', 'gamma', 'vega', 'theta']
-    }}
-    expandable={{
-      showExpandAll: true
-    }}
-  />
-);
-```
-
-### 多维度数据展示
-
-支持按多个维度进行数据分组，便于查看不同层级的数据汇总信息。
-
-### 完整功能演示
-
-以下示例展示了 AggloTreeTable 的所有核心功能，包括大数据量渲染、多级分组、自定义聚合等，并且所有功能都支持动态控制：
-
-```tsx
-import React, { useRef, useState } from 'react';
-import { AggloTreeTable, AggloTreeTableHandles } from 'agglo-tree-table';
-
-// 生成大量测试数据
-const generateData = (count: number) => {
-  const departments = ['技术部', '产品部', '设计部', '市场部', '运营部'];
-  const teams = ['前端组', '后端组', '移动端', '测试组', '运维组'];
-  const levels = ['P5', 'P6', 'P7', 'P8'];
-  const data = [];
-  
-  for (let i = 0; i < count; i++) {
-    data.push({
-      id: `emp_${i}`,
-      department: departments[Math.floor(Math.random() * departments.length)],
-      team: teams[Math.floor(Math.random() * teams.length)],
-      name: `员工${i}`,
-      level: levels[Math.floor(Math.random() * levels.length)],
-      salary: Math.floor(Math.random() * 50000) + 50000, // 5万到10万的随机薪资
-      bonus: Math.floor(Math.random() * 20000) + 10000,  // 1万到3万的随机奖金
-      performance: (Math.random() * 3 + 2).toFixed(1),   // 2.0到5.0的随机绩效
-      entryDate: `202${Math.floor(Math.random() * 3)}-${String(Math.floor(Math.random() * 12) + 1).padStart(2, '0')}-${String(Math.floor(Math.random() * 28) + 1).padStart(2, '0')}`,
-    });
-  }
-  
-  return data;
-};
-
-export default () => {
-  const tableRef = useRef<AggloTreeTableHandles>(null);
-  const [data] = useState(() => generateData(10000)); // 生成1万条数据
-  const [showColumnManagement, setShowColumnManagement] = useState(true);
-  const [columnManagerPosition, setColumnManagerPosition] = useState<'left' | 'right'>('right');
-  const [groupKeys, setGroupKeys] = useState<string[]>(['department', 'team']);
-  const [showExpandAll, setShowExpandAll] = useState(true);
-  const [height, setHeight] = useState(600);
-  const [enableAggregation, setEnableAggregation] = useState(true);
-  
-  const columns = [
-    {
-      title: '组织架构',
-      children: [
-        {
-          title: '部门',
-          dataIndex: 'department',
-          width: 120,
-        },
-        {
-          title: '团队',
-          dataIndex: 'team',
-          width: 120,
-        }
-      ]
-    },
-    {
-      title: '员工信息',
-      children: [
-        {
-          title: '姓名',
-          dataIndex: 'name',
-          width: 120,
-        },
-        {
-          title: '职级',
-          dataIndex: 'level',
-          width: 80,
-        },
-        {
-          title: '入职日期',
-          dataIndex: 'entryDate',
-          width: 120,
-        }
-      ]
-    },
-    {
-      title: '薪酬信息',
-      children: [
-        {
-          title: '基本工资',
-          dataIndex: 'salary',
-          width: 120,
-        },
-        {
-          title: '年度奖金',
-          dataIndex: 'bonus',
-          width: 120,
-        }
-      ]
-    },
-    {
-      title: '绩效评估',
-      children: [
-        {
-          title: '年度绩效',
-          dataIndex: 'performance',
-          width: 100,
-        }
-      ]
-    }
-  ];
-
-  return (
-    <div>
-      <div style={{ 
-        marginBottom: 16, 
-        display: 'flex', 
-        gap: 16, 
-        flexWrap: 'wrap',
-        padding: 16,
-        border: '1px solid #f0f0f0',
-        borderRadius: 4
-      }}>
-        <div>
-          <h4 style={{ margin: '0 0 8px 0' }}>基础功能</h4>
-          <div style={{ display: 'flex', gap: 16, flexWrap: 'wrap' }}>
-            <label>
-              <input 
-                type="checkbox" 
-                checked={showColumnManagement}
-                onChange={(e) => setShowColumnManagement(e.target.checked)}
-              />
-              列管理
-            </label>
-            
-            <label>
-              <input 
-                type="checkbox" 
-                checked={showExpandAll}
-                onChange={(e) => setShowExpandAll(e.target.checked)}
-              />
-              全部展开/收起按钮
-            </label>
-            
-            <label>
-              <input 
-                type="checkbox" 
-                checked={enableAggregation}
-                onChange={(e) => setEnableAggregation(e.target.checked)}
-              />
-              数据聚合
-            </label>
-          </div>
-        </div>
-        
-        <div>
-          <h4 style={{ margin: '0 0 8px 0' }}>分组设置</h4>
-          <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
-            <label>
-              <input 
-                type="checkbox" 
-                checked={groupKeys.includes('department')}
-                onChange={(e) => {
-                  if (e.target.checked) {
-                    setGroupKeys(prev => [...prev, 'department']);
-                  } else {
-                    setGroupKeys(prev => prev.filter(key => key !== 'department'));
-                  }
-                }}
-              />
-              按部门分组
-            </label>
-            
-            <label>
-              <input 
-                type="checkbox" 
-                checked={groupKeys.includes('team')}
-                onChange={(e) => {
-                  if (e.target.checked) {
-                    setGroupKeys(prev => [...prev, 'team']);
-                  } else {
-                    setGroupKeys(prev => prev.filter(key => key !== 'team'));
-                  }
-                }}
-              />
-              按团队分组
-            </label>
-          </div>
-        </div>
-        
-        <div>
-          <h4 style={{ margin: '0 0 8px 0' }}>列管理位置</h4>
-          <div style={{ display: 'flex', gap: 8 }}>
-            <label>
-              <input 
-                type="radio" 
-                name="columnManagerPosition" 
-                value="left"
-                checked={columnManagerPosition === 'left'}
-                onChange={(e) => setColumnManagerPosition(e.target.value as 'left' | 'right')}
-              />
-              左侧
-            </label>
-            <label>
-              <input 
-                type="radio" 
-                name="columnManagerPosition" 
-                value="right"
-                checked={columnManagerPosition === 'right'}
-                onChange={(e) => setColumnManagerPosition(e.target.value as 'left' | 'right')}
-              />
-              右侧
-            </label>
-          </div>
-        </div>
-        
-        <div>
-          <h4 style={{ margin: '0 0 8px 0' }}>表格高度</h4>
-          <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
-            <input 
-              type="range" 
-              min="300" 
-              max="800" 
-              value={height}
-              onChange={(e) => setHeight(Number(e.target.value))}
-              style={{ width: 100 }}
-            />
-            <span>{height}px</span>
-          </div>
-        </div>
-        
-        <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
-          <button onClick={() => tableRef.current?.expandAll()}>全部展开</button>
-          <button onClick={() => tableRef.current?.collapseAll()}>全部收起</button>
-        </div>
-      </div>
-      
-      <AggloTreeTable
-        ref={tableRef}
-        columns={columns}
-        dataSource={data}
-        groupKeys={groupKeys}
-        rowKey="id"
-        showColumnManagement={showColumnManagement}
-        columnManagerPosition={columnManagerPosition}
-        height={height}
-        AggregateKeys={enableAggregation ? {
-          equalKeys: ['level'],
-          addBNkeys: ['salary', 'bonus'],
-        } : undefined}
-        expandable={{
-          showExpandAll: showExpandAll,
-          expandColumnTitle: '组织架构',
-        }}
-      />
-    </div>
-  );
-};
-```
+更多使用细节与变更记录见 [GitHub 仓库](https://github.com/LiShaozheli/agglo-tree-table) 与 `CHANGELOG.md`。

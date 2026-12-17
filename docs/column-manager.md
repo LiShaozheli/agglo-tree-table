@@ -326,3 +326,5 @@ ColumnManager 作为 AggloTreeTable 的内置组件，通过以下属性进行�
 2. **列定义要求**：需要为列定义提供 dataIndex 属性以便正确识别和控制
 3. **嵌套列支持**：支持任意层级的嵌套列结构
 4. **主题适配**：会自动适配表格的主题设置
+5. **保留列定义能力**：切换显示/隐藏或批量操作时，ColumnManager 只做结构拷贝并修改 `visible`，不会丢失列上的 `render`、`onCellClick`、`title` ReactNode 等字段
+6. **外部列同步**：父组件更新 `columns` 属性后，AggloTreeTable 会同步列配置；相同的列对象引用不会覆盖列管理器中的本地显示/隐藏调整

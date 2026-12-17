@@ -4,6 +4,9 @@ import { resolve } from 'path';
 export default defineConfig({
   title: 'AggloTreeTable Component',
   logo: '/logo.svg',
+  // GitHub Pages project site: https://lishaozheli.github.io/agglo-tree-table/
+  base: '/agglo-tree-table/',
+  publicPath: '/agglo-tree-table/',
   outputPath: 'docs-dist',
   resolve: {
     docDirs: ['docs'],

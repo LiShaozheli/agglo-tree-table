@@ -185,9 +185,9 @@ GroupManager 允许用户配置以下内容：
 
 1. **分组字段 (Group Keys)** - 用于数据分组的字段，支持多级分组
 2. **聚合字段 (Aggregate Keys)** - 用于数据聚合计算的字段，包括：
-   - 普通求和字段 (addkeys) - 使用普通加法进行求和
-   - 高精度求和字段 (addBNkeys) - 使用 BigNumber 进行高精度计算求和
-   - 相等字段 (equalKeys) - 仅当所有子项值相等时才显示的字段
+   - 普通求和字段 (addkeys) - 输入转为 number 后求和，分组结果返回 number
+   - 高精度求和字段 (addBNkeys) - 全程使用 BigNumber 累加并返回精确十进制字符串
+   - 相等字段 (equalKeys) - 仅当所有子项值严格相等时才显示，否则显示空字符串
 
 ## 使用说明
 
